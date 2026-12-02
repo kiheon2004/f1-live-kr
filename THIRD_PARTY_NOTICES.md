@@ -30,7 +30,8 @@ The surveyed track lines (a circuit's two edges, its start and finish lines and 
 Ortho HR – source: Beeldmateriaal Nederland, CC BY 4.0 (https://www.beeldmateriaal.nl, served by https://www.pdok.nl) –,
 compared with Esri World Imagery (looked at only). Spa-Francorchamps (the lap and the pit lane's lines): the orthophotos of
 2024, 2025 and 2026 of the Service public de Wallonie (SPW), CC BY 4.0 (https://geoportail.wallonie.be), the building's
-place checked on its PICC map. Monza: Esri World Imagery and its earlier editions (looked at only). No photograph is in
+place checked on its PICC map. Monza: Esri World Imagery and its earlier editions (looked at only). Silverstone: Bing Maps
+aerial imagery of August 2022, compared with Esri World Imagery of June 2025 (both looked at only). No photograph is in
 the repository: only coordinates measured on them.
 
 ## Fetched at run time (not in the repository)

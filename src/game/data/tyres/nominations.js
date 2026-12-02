@@ -14,6 +14,7 @@ export const SRC = {
   pr26mm: { doc: "Pirelli release reprinted by f1technical.net: Miami and Montréal 2026", url: "https://www.f1technical.net/news/28436" },
   f1: { doc: "formula1.com 'What tyres will the teams and drivers have for the … Grand Prix' (quotes Pirelli)", base: F1 },
   merc: { doc: "mercedesamgf1.com 'What are the tyre options for the … GP'", base: "https://www.mercedesamgf1.com/news/" },
+  tp26end: { doc: "Pirelli's nominations for the last three races of 2026 (Qatar, Las Vegas, Abu Dhabi) as reported by Tyrepress, 13 Nov 2026", url: "https://www.tyrepress.com/2026/11/pirelli-confirms-tyre-compound-selections-for-final-rounds-of-2026-f1-season/" },
 };
 const N = (H, M, S, more) => ({ H, M, S, ...more });
 
@@ -64,5 +65,6 @@ export default {
     "2026-10-04_Bahrain_Grand_Prix": N("C2", "C3", "C4", { s: ["f1"], url: F1 + "what-tyres-will-the-teams-and-drivers-have-for-the-2026-bahrain-grand-prix-in-malaysia.4vcrMxYY9DWg7PwyiNMrEV",
       note: "the 2026 'Bahrain GP' was held at Sepang, Malaysia (per this article) – the scenario must use the cached track shape, not Sakhir" }),
     "2026-10-11_Singapore_Grand_Prix": N("C3", "C4", "C5", { s: ["f1", "F"], sprint: true, pdf: "2026_singapore_grand_prix_-_competition_notes_-_pirelli_preview.pdf", p: [24.0, 23.0], cam: [-3.25, -2.0] }),
+    "2026-11-21_Las_Vegas_Grand_Prix": N("C3", "C4", "C5", { s: ["tp26end"], note: "the three softest, as in 2025 (read 2026-12-02; the race was cached after the table was made)" }),
   },
 };

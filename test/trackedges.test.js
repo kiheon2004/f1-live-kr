@@ -173,6 +173,21 @@ test("v0.72: where the feed's own line lies beyond a surveyed edge (a kerb at an
   assert.ok(Math.abs(c[202] + 1.5) < 0.05, String(c[202]));
 });
 
+test("v0.73: at a surveyed edge with a sharp corner (a kerb's), the cars' line is pushed inside the limit smoothly, not cut off at it", async () => {
+  const { racingLine } = await import("../src/renderer/smooth.js");
+  // a straight lap line, 2 m a sample; the right edge comes in to 0.2 m from the lap line and out again within 6 m – the
+  // inside kerb at Silverstone's Vale as surveyed – so the limit `margin` (0.75 m) inside it is a V across the lap line
+  const mk = (sv) => Array.from({ length: 400 }, (_, i) => ({ p: { x: 0, z: i * 2 }, nor: { x: 1, z: 0 }, L: 6, R: Math.min(-0.2, Math.max(-6, -0.2 - 0.45 * Math.abs(i - 202))), sv }));
+  const d2 = (v) => Math.max(...Array.from(v).slice(1, -1).map((x, i) => Math.abs(v[i] - 2 * x + v[i + 2])));
+  const S = mk(1), a = racingLine(S);
+  assert.ok(d2(a) < 0.03, `surveyed: no notch – the offset's second difference ${d2(a).toFixed(3)} m (15° within 2 m was 0.5)`);
+  assert.ok(Array.from(a).every((v, i) => v - S[i].R >= 0.75 - 1e-9), "still the margin inside the edge everywhere");
+  assert.ok(Math.abs(a[202] - 0.55) < 0.01 && a[198] > 0.3 && a[206] > 0.3, "the line still goes past the corner where it must: " + a[202].toFixed(3));
+  // not surveyed: as before – the line cut off at the limit (the measured edges are the field's spread, no paint)
+  const b = racingLine(mk(0));
+  assert.ok(d2(b) > 0.3 && Math.abs(b[202] - 0.55) < 1e-9, "unsurveyed: as it was (" + d2(b).toFixed(2) + ")");
+});
+
 test("v0.72: the room for traffic at a surveyed track comes in no faster than 0.2 m a metre, and reaches the cars' own line where that lies over an edge", async () => {
   const { trafficRoom } = await import("../src/renderer/trackedges.js");
   const n = 300, L = new Array(n).fill(7), R = new Array(n).fill(-7), line = new Array(n).fill(0), sv = new Array(n).fill(1);
