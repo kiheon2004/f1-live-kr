@@ -34,7 +34,10 @@ export function createGameAdapter({ scenario, source, label = "게임" }) {
   const corners = (tr.corners || []).map((k) => { const i = Math.round(wrapTo(k.s, tr.L) / tr.ds) % tr.n; return { n: k.n, x: C.x[i] * 10, y: C.y[i] * 10 }; });
   const entries = new Map((scenario.entries || []).map((e) => [String(e.num), e]));
   const startUtc = Date.parse(m.startUtc || "") || null;
-  let focus = null, renderT = 0, map = null, widthPts = null;
+  let focus = null, renderT = 0, map = null, widthPts = null, frameTs = null;
+  // (the 3D view's frame time – frameAt: the cars, the panels, the weather drawn at the render time of THAT moment, the
+  // runner's renderAt; null: the runner's last frame's)
+  const pair = () => (source.renderAt ? source.pair(frameTs) : source.pair());
 
   const A = {
     label, scenario, source, entries,
@@ -73,8 +76,9 @@ export function createGameAdapter({ scenario, source, label = "게임" }) {
     // phase, the tyre fitted) is a's, then each change the engine recorded with its sim time (snapshot car.trans) applied
     // once T has reached it, in order – never b's early (v0.49 §4: new tyres drawn before the work had ended). While a
     // change of lap ↔ pit is due, the position follows the side the car is on at T (extrapolated from that snapshot).
+    frameAt(ts) { frameTs = Number.isFinite(ts) ? ts : null; },
     frameCars() {
-      const pr = source.pair(); if (!pr?.b) return null;
+      const pr = pair(); if (!pr?.b) return null;
       const { a, b } = pr, T = pr.renderT; renderT = T;
       const f = a && b.t > a.t ? Math.max(0, Math.min(1, (T - a.t) / (b.t - a.t))) : 1;
       return { t: T, snap: b, cars: presentCars(a, b, T, tr.L), f };
@@ -82,12 +86,12 @@ export function createGameAdapter({ scenario, source, label = "게임" }) {
     // the order at render time (the tower's, the camera's ◀ ▶, the leader): positions as presented, never the newer snapshot's
     order() { const fr = A.frameCars(); return fr ? [...fr.cars].sort((x, y) => (x.pos ?? 99) - (y.pos ?? 99)).map((c) => c.num) : []; },
     leader() { return A.order()[0] || null; },
-    snapshot() { return source.pair()?.b || null; },
+    snapshot() { return pair()?.b || null; },
     // weather3d's environment from the engine's truth now (screen rain = engine rain; DESIGN §9, §13). Presentation
     // mappings (not measurements): drops drawn ∝ rain up to 4 mm/h ("moderate"), the road's wet look 1 − e^(−water/0.6 mm)
     // (a 0.1 mm film ≈ 0.15: damp, 1 mm ≈ 0.8: wet), overcast while raining
     weather() {
-      const p = source.pair(); if (!p?.b) return null;
+      const p = pair(); if (!p?.b) return null;
       const w = presentRaceWeather(p);
       const rain = Math.max(0, +w.rain || 0), water = Math.max(0, +w.water || 0);
       return { rain, water, rainShare: Math.min(1, rain / 4), wet: 1 - Math.exp(-water / 0.6), cloud: rain > 0 ? 0.92 : null, airT: w.airT ?? null, trackT: w.trackT ?? null, wind: w.wind ?? null, est: !!w.est };

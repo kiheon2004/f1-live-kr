@@ -77,6 +77,37 @@ test("game: the clock steps with the frames' own time, not with when in the fram
   assert.ok(err < 0.5, `${err.toFixed(2)} ms off the frames' clock a frame (read when it runs: ~4.5)`);
 });
 
+for (const speed of [1, 10]) {
+  test(`game ${speed}×, a 120 Hz screen: the 3D view's frame, before the game's in each refresh, draws the time of its own moment`, async () => {
+    // (the 3D view draws every other refresh; its frame callback runs first, the runner's after it. v0.72/v0.73 before
+    // renderAt: it drew the refresh before's render time – off its own frames' clock by 3–11 ms RMS in the app)
+    const { GameRunner } = await load();
+    const race = { state: { t: 0, finished: false }, cars: [] };
+    const engine = { step: (r) => { r.state.t += 50; }, snapshot: (r) => ({ t: r.state.t, cars: [] }) };
+    let ts = 1000, s = 11; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    const R = new GameRunner(race, engine, { now: () => ts + 0.5 });
+    R.setSpeed(speed);
+    let lastDraw = null, prevNew = null, prevOld = null, sqNew = 0, sqOld = 0, n = 0, back = 0;
+    for (let i = 0; i < 1800; i++) {
+      // refreshes 8.3 ms apart ± 1 ms; 6 % of them a refresh or two late
+      ts += (rnd() < 0.06 ? 1 + Math.ceil(rnd() * 2) : 1) * (1000 / 120) + (rnd() - 0.5) * 2;
+      if (lastDraw == null || ts - lastDraw >= 1000 / 60 - 4) {
+        // the 3D view's frame: its time now, and the old way's (the last frame's render time)
+        const tNew = R.pair(ts).renderT, tOld = R.pair().renderT;
+        if (prevNew != null && i > 240) {
+          const want = (ts - lastDraw) * speed; sqNew += (tNew - prevNew - want) ** 2; sqOld += (tOld - prevOld - want) ** 2; n++;
+          if (tNew < prevNew) back++;
+        }
+        lastDraw = ts; prevNew = tNew; prevOld = tOld;
+      }
+      R.frame(ts);
+    }
+    const eNew = Math.sqrt(sqNew / n), eOld = Math.sqrt(sqOld / n);
+    assert.strictEqual(back, 0);
+    assert.ok(eNew < 0.6 * speed && eNew < eOld / 3, `drawn time off the 3D view's clock by ${eNew.toFixed(2)} ms a frame (the refresh before's: ${eOld.toFixed(2)})`);
+  });
+}
+
 test("game: between two snapshots a car goes from one place and speed to the next – no kink, never back, never past", async () => {
   const { alongAt } = await load();
   // 50 ms at 60 → 64 m/s, 3.1 m covered

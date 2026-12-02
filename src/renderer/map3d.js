@@ -4133,7 +4133,7 @@ function frame(now) {
   ensureWorld(now);
   cornerMarks();
   const A = app();
-  if (world && game) gameCars(dt);
+  if (world && game) { game.frameAt?.(now); gameCars(dt); }   // (the game's render time at this frame's own time – runner.js renderAt)
   else if (world && A?.src) { const c0 = devRec ? performance.now() : 0; updateCars(dt); if (devRec) frameCost.cars = performance.now() - c0; }
   if (world) updateCamera(dt);
   if (world) updateCorners(dt);
