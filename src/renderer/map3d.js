@@ -3048,7 +3048,9 @@ function updateCamera(dt) {
   }
   if (pos !== camera.position) camera.position.copy(pos);
   if (placed.safe || chase.holding) (chase.offset ??= new THREE.Vector3()).subVectors(camera.position, head);
-  const fwd = new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
+  // (v0.73: 7 m ahead along the camera's own smoothed heading, not the car's – the car's heading moves the point 7 m out
+  // with every wobble, and with it the whole picture)
+  const fwd = new THREE.Vector3(Math.sin(chase.yaw), 0, Math.cos(chase.yaw));
   camLook.copy(c.pos).addScaledVector(fwd, 7).setY(chase.y + 1.0);
   // turned away from straight behind, the camera looks at the car itself
   const turned = Math.min(1, (Math.abs(look.yaw) + Math.abs(look.pitch) * 0.7) / 0.6);
@@ -4624,16 +4626,19 @@ window.Map3D = {
       const tagOf = (c) => (c.est ? "est" : c.pit ? "pit" : c.grid && c.grid.state !== "free" ? "grid" : c.onTrack ? "trk" : "raw");
       frameCost.smooth = 0;
       devRec = (now) => {
-        const A = app(), src = A.src, sm = smooth.src === src ? smooth.tr : null, tl = A.t - (sm?.stateLag || (src?.isLive ? LIVE_LAG : 0));
+        const A = app(), src = A.src, sm = src && smooth.src === src ? smooth.tr : null, tl = A.t - (sm?.stateLag || (src?.isLive ? LIVE_LAG : 0));
         if (t0 == null) t0 = now;
         const row = { now, t: A.t, carsMs: frameCost.cars, smoothMs: frameCost.smooth, cars: {} }; frameCost.smooth = 0;
-        for (const [num, c] of cars) { if (!c.has || !c.obj.visible || (nums && !nums.has(num))) continue; const tel = src.carAt?.(num, tl); row.cars[num] = [c.obj.position.x, c.obj.position.z, c.yaw, tel && !(tel.thr > 100) ? tel.speed / 3.6 : null, tagOf(c)];   // (held telemetry – throttle 104 – is no yardstick: smooth.js heldTelemetry)
+        { const u = window.F1KR?.uiLast?.(); if (u) row.ui = [u[0], u[1]]; }
+        for (const [num, c] of cars) { if (!c.has || !c.obj.visible || (nums && !nums.has(num))) continue; const tel = game ? null : src?.carAt?.(num, tl); row.cars[num] = [c.obj.position.x, c.obj.position.z, c.yaw, game ? c.speed : tel && !(tel.thr > 100) ? tel.speed / 3.6 : null, tagOf(c)];   // (held telemetry – throttle 104 – is no yardstick: smooth.js heldTelemetry; the game: the engine's own speed)
           // (the traced car: where it is on its steadied track, how far its data reaches past the moment drawn (ms), whether its stretch is a degraded one)
           if (o.trace && String(o.trace) === num) { const co = sm?.coords?.(num), dg = sm?.degraded?.()[num]; row.tr = [c.onTrack && c.st ? +c.st.s.toFixed(2) : null, c.onTrack && c.st ? +c.st.d.toFixed(2) : null, co ? Math.round((co.end ?? co.t[co.t.length - 1]) - tl) : null, dg?.length || 0, +(c.trafS || 0).toFixed(2), +(c.trafD || 0).toFixed(2)]; } }
         frames.push(row);
         if (now - t0 < secs * 1000) return;
         devRec = null;
-        const src2 = app().src, sm2 = smooth.src === src2 ? smooth.tr : null, res = motionStats(frames, o);
+        // (the panels' work, by the frame it ran in – app.js runs in the same frames, before or after this one)
+        { const at = new Map(); for (const f of frames) if (f.ui) at.set(f.ui[0], f.ui[1]); for (const f of frames) f.uiMs = at.get(f.now) ?? 0; }
+        const src2 = app().src, sm2 = src2 && smooth.src === src2 ? smooth.tr : null, res = motionStats(frames, o);
         res.live = !!src2?.isLive; res.steadied = !!sm2; res.snapped = sm2 ? !!sm2.snapped : null; res.telLag = sm2?.telLag ?? null; res.drawLag = sm2?.stateLag ?? null; res.rate = app().rate ?? null;
         res.ui = { before: JSON.parse(ui0), after: window.F1KR.uiCost?.() || {} };
         if (o.trace) { const k = String(o.trace), tr = []; let q = null; for (const f of frames) { const p = f.cars[k]; if (!p) { q = null; continue; } const dts = q ? (f.t - q.t) / 1000 : 0; tr.push([+((f.now - t0) / 1000).toFixed(3), +p[0].toFixed(2), +p[1].toFixed(2), q && dts > 0 ? Math.round((Math.hypot(p[0] - q.p[0], p[1] - q.p[1]) / dts) * 3.6) : null, p[3] == null ? null : Math.round(p[3] * 3.6), p[4], ...(f.tr || [])]); q = { t: f.t, p }; } res.trace = tr; }
@@ -4735,7 +4740,12 @@ window.Map3D = {
           let back = 0; for (let i = 1; i < r.st.length; i++) if (r.st[i] - r.st[i - 1] <= 0) back++;
           const slow = []; for (let i = 0; i < r.dt.length; i++) if (r.dt[i] > 25) slow.push([Math.round(r.t[i] - t0), Math.round(r.dt[i]), r.sh[i - 1] ? "shadow" : r.sh[i] ? "shadow+" : ""]);
           const shadows = r.sh.reduce((a, b) => a + b, 0);
-          done(JSON.stringify({ frames: r.t.length, dtMs: [q(0.5), q(0.95), q(0.99)], streamStill: back, shadowRedraws: shadows, slow: slow.slice(0, 60),
+          // (v0.73: late frames – over 1.6 × the median or 8 ms more –, over 33 ms, the longest; the session's time against the wall's: its
+          // steps' spread (ms, RMS of each frame's step less the median rate's) – a clock that moves in fits shakes everything)
+          const med = q(0.5), late = r.dt.filter((v) => v > Math.max(med * 1.6, med + 8)).length, over33 = r.dt.filter((v) => v > 33.4).length;
+          const rate = (() => { const k = []; for (let i = 1; i < r.st.length; i++) if (r.dt[i] > 0) k.push((r.st[i] - r.st[i - 1]) / r.dt[i]); k.sort((a, b) => a - b); return k.length ? k[k.length >> 1] : 1; })();
+          let se = 0, sn = 0; for (let i = 1; i < r.st.length; i++) { const e2 = (r.st[i] - r.st[i - 1]) - rate * r.dt[i]; se += e2 * e2; sn++; }
+          done(JSON.stringify({ frames: r.t.length, dtMs: [q(0.5), q(0.95), q(0.99)], dtMax: +Math.max(...r.dt.slice(1)).toFixed(1), late, over33, stepMs: +Math.sqrt(se / Math.max(1, sn)).toFixed(2), rate: +rate.toFixed(3), cam: camMode, streamStill: back, shadowRedraws: shadows, slow: slow.slice(0, 60),
             camYawDeg: stat(un(r.yaw), D), camPitchDeg: stat(r.pitch, D), camRollDeg: stat(r.roll, D), camHeightCm: stat(r.y, 100), camSideCm: stat(r.side, 100),
             shake: (() => {
               // the part of each motion faster than ~2 Hz: the residual from a quadratic fit over ±0.2 s of the wall's time
@@ -4745,8 +4755,10 @@ window.Map3D = {
                 const d = det(M); if (Math.abs(d) < 1e-12) return 0; const M0 = M.map((row, k) => [Y[k], row[1], row[2]]); return v - det(M0) / d; });
               const rm = (a, k) => { const x = a.slice(20, -20); return +(Math.sqrt(x.reduce((p, y) => p + y * y, 0) / Math.max(1, x.length)) * k).toFixed(3); };
               const lat = (X, Z) => { const rx = qr(X), rz = qr(Z); return rx.map((x, i) => x * Math.cos(r.byaw[i]) - rz[i] * Math.sin(r.byaw[i])); };
-              return { cam: { yawDeg: rm(qr(un(r.yaw)), D), pitchDeg: rm(qr(r.pitch), D), heightCm: rm(qr(r.y), 100), sideCm: rm(lat(r.cx, r.cz), 100) },
-                car: { yawDeg: rm(qr(un(r.byaw)), D), pitchDeg: rm(qr(r.bp), D), rollDeg: rm(qr(r.br), D), heightCm: rm(qr(r.by), 100), sideCm: rm(lat(r.bx, r.bz), 100) },
+              // (v0.73: along the car's heading too – a car that stands and leaps every second shakes there, not sideways)
+              const lng = (X, Z) => { const rx = qr(X), rz = qr(Z); return rx.map((x, i) => x * Math.sin(r.byaw[i]) + rz[i] * Math.cos(r.byaw[i])); };
+              return { cam: { yawDeg: rm(qr(un(r.yaw)), D), pitchDeg: rm(qr(r.pitch), D), heightCm: rm(qr(r.y), 100), sideCm: rm(lat(r.cx, r.cz), 100), alongCm: rm(lng(r.cx, r.cz), 100) },
+                car: { yawDeg: rm(qr(un(r.byaw)), D), pitchDeg: rm(qr(r.bp), D), rollDeg: rm(qr(r.br), D), heightCm: rm(qr(r.by), 100), sideCm: rm(lat(r.bx, r.bz), 100), alongCm: rm(lng(r.bx, r.bz), 100) },
                 camOnCar: { sideCm: rm(qr(r.ox), 100), heightCm: rm(qr(r.oy), 100), yawDeg: rm(qr(un(r.oyaw)), D) } };
             })(),
             steerDeg: stat(r.steer, D), wheelDeg: stat(r.wheel, D), sinkCm: (() => { const a = (r.sink || []).slice().sort((x, y) => x - y); return a.length ? { p50: +(a[Math.floor(a.length / 2)] * 100).toFixed(1), p95: +(a[Math.floor(a.length * 0.95)] * 100).toFixed(1), max: +(a[a.length - 1] * 100).toFixed(1) } : null; })() }));

@@ -11,7 +11,7 @@
 // and for the frames themselves: how far apart they came, which came late, how regularly, and what was running then.
 //
 // frames: [{ now (ms, the frame's own time), t (ms, the session's time shown), carsMs, smoothMs (ms the steadied tracks
-//           took to redo in this frame, 0: not redone), cars: { num: [x, z, yaw, v (m/s, telemetry) | null, tag] } }]
+//           took to redo in this frame, 0: not redone), uiMs? (ms the panels took in it), cars: { num: [x, z, yaw, v (m/s, telemetry) | null, tag] } }]
 export const HELD_SHARE = 0.25, JUMP_M = 1.5, BACK_M = 0.5, ACROSS_V = 10, MIN_V = 15;
 
 const quant = (a, p) => { if (!a.length) return null; const s = Float64Array.from(a).sort(); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
@@ -72,6 +72,8 @@ export function motionStats(frames, o = {}) {
   const withRedo = late.filter((i) => redoAt.has(i) || redoAt.has(i - 1)).length;
   const redoGaps = [], ra = [...redoAt].map((i) => frames[i].now); for (let k = 1; k < ra.length; k++) redoGaps.push(ra[k] - ra[k - 1]);
   const cm = frames.map((f) => f.carsMs).filter((v) => v != null);
+  // (the panels – app.js paceUi: a few ms of them in a frame, every 250 ms –: late frames that came with 2 ms or more of them)
+  const um = frames.map((f) => f.uiMs).filter((v) => v != null), withUi = late.filter((i) => (frames[i].uiMs || 0) >= 2 || (frames[i - 1]?.uiMs || 0) >= 2).length;
   out.frame = {
     fps: out.secs ? r2((n - 1) / out.secs) : null,
     dtMs: { p50: r2(med), p95: r2(quant(dt, 0.95)), p99: r2(quant(dt, 0.99)), max: r2(dt.length ? Math.max(...dt) : null) },
@@ -79,6 +81,7 @@ export function motionStats(frames, o = {}) {
     // the steadied tracks redone inside a frame (live): how often, how long it took, and how many late frames came with it
     redo: { n: redo.length, everyMs: r2(quant(redoGaps, 0.5)), ms: { p50: r2(quant(redo, 0.5)), max: r2(redo.length ? Math.max(...redo) : null) }, lateWithRedo: withRedo, lateWithout: late.length - withRedo },
     carsMs: { p50: r2(quant(cm, 0.5)), p99: r2(quant(cm, 0.99)), max: r2(cm.length ? Math.max(...cm) : null) },
+    ui: um.length ? { ms: { p50: r2(quant(um, 0.5)), p99: r2(quant(um, 0.99)), max: r2(Math.max(...um)) }, framesWith2ms: um.filter((v) => v >= 2).length, lateWithUi: withUi } : null,
   };
   return out;
 }
