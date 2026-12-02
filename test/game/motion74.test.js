@@ -1,4 +1,4 @@
-// v0.73: the game's cars move as evenly as the race clock does.
+// v0.74: the game's cars move as evenly as the race clock does.
 // The render time (runner.js) runs at the clock's own pace a steady distance behind it – before, it sat "one frame's
 // worth" behind, that worth taken from the steps the last frames ran (0 or 1 at 1×, 3 or 4 at 10×): it swung with every
 // frame, stood still where it fell behind its last value, and stuck to the newest snapshot. Between two snapshots a car's
@@ -48,7 +48,7 @@ for (const speed of [1, 2, 10, 30, 60]) {
 
 for (const speed of [1, 5]) {
   test(`game ${speed}×, late frames: the render time keeps to the wall's clock`, async () => {
-    // (v0.72: the distance behind was taken from the steps the last frame ran – a late frame ran more, the render time
+    // (up to v0.73: the distance behind was taken from the steps the last frame ran – a late frame ran more, the render time
     // stood where it fell behind, then caught up: 12.7 ms off the clock a frame at 5×, the cars drawn in fits)
     const { GameRunner } = await load();
     const rows = play(GameRunner, speed, 900, 5, 0.08).slice(120);
@@ -79,8 +79,8 @@ test("game: the clock steps with the frames' own time, not with when in the fram
 
 for (const speed of [1, 10]) {
   test(`game ${speed}×, a 120 Hz screen: the 3D view's frame, before the game's in each refresh, draws the time of its own moment`, async () => {
-    // (the 3D view draws every other refresh; its frame callback runs first, the runner's after it. v0.72/v0.73 before
-    // renderAt: it drew the refresh before's render time – off its own frames' clock by 3–11 ms RMS in the app)
+    // (the 3D view draws every other refresh; its frame callback runs first, the runner's after it. Up to v0.73,
+    // without renderAt: it drew the refresh before's render time – off its own frames' clock by 3–11 ms RMS in the app)
     const { GameRunner } = await load();
     const race = { state: { t: 0, finished: false }, cars: [] };
     const engine = { step: (r) => { r.state.t += 50; }, snapshot: (r) => ({ t: r.state.t, cars: [] }) };

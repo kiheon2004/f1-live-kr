@@ -3048,7 +3048,7 @@ function updateCamera(dt) {
   }
   if (pos !== camera.position) camera.position.copy(pos);
   if (placed.safe || chase.holding) (chase.offset ??= new THREE.Vector3()).subVectors(camera.position, head);
-  // (v0.73: 7 m ahead along the camera's own smoothed heading, not the car's – the car's heading moves the point 7 m out
+  // (v0.74: 7 m ahead along the camera's own smoothed heading, not the car's – the car's heading moves the point 7 m out
   // with every wobble, and with it the whole picture)
   const fwd = new THREE.Vector3(Math.sin(chase.yaw), 0, Math.cos(chase.yaw));
   camLook.copy(c.pos).addScaledVector(fwd, 7).setY(chase.y + 1.0);
@@ -4605,14 +4605,14 @@ window.Map3D = {
     return JSON.stringify({ buildMs: build, lag: tr.lag, raw: steadiness(src.tracks, src, world, t0, t1, tr.lag), steady: steadiness(tr, src, world, t0, t1, tr.lag) });
   },
   rawTracks(on) { devRawTracks = !!on; return "ok"; },
-  // development (v0.73): the circuit as the steadied tracks see it – the lap line's samples, the centre, the pit lane's
+  // development (v0.74): the circuit as the steadied tracks see it – the lap line's samples, the centre, the pit lane's
   // path – so a recorded session can be played through LiveSource + smooth.js outside the app (test/livereal.test.js)
   worldDump() {
     if (!world?.samples) return "no world";
     const r = (v) => (Number.isFinite(v) ? +v.toFixed(3) : null), S = world.samples.map((q) => [r(q.p.x), r(q.p.y), r(q.p.z), +q.tan.x.toFixed(5), +q.tan.z.toFixed(5), +q.nor.x.toFixed(5), +q.nor.z.toFixed(5), r(q.L), r(q.R), r(q.line), q.sv ? 1 : 0, r(q.tL), r(q.tR)]);
     return JSON.stringify({ key: world.sourceKey || null, center: world.center, samples: S, pitLane: world.pitLane ? world.pitLane.pts.map((q) => [r(q.x), r(q.z)]) : null });
   },
-  // development (v0.73): how evenly the cars move on screen over the next `secs` s of REAL frames – the frame loop's own
+  // development (v0.74): how evenly the cars move on screen over the next `secs` s of REAL frames – the frame loop's own
   // frames and the app's own clock, so a live session's path (the newest data running out between two batches, the
   // steadied tracks redone as the frames go by) is what is measured: motioncheck.js motionStats – ms a second a car at
   // speed stands still, its jumps along and across, the frames that came late and what ran in them. (poseScan drives
@@ -4740,7 +4740,7 @@ window.Map3D = {
           let back = 0; for (let i = 1; i < r.st.length; i++) if (r.st[i] - r.st[i - 1] <= 0) back++;
           const slow = []; for (let i = 0; i < r.dt.length; i++) if (r.dt[i] > 25) slow.push([Math.round(r.t[i] - t0), Math.round(r.dt[i]), r.sh[i - 1] ? "shadow" : r.sh[i] ? "shadow+" : ""]);
           const shadows = r.sh.reduce((a, b) => a + b, 0);
-          // (v0.73: late frames – over 1.6 × the median or 8 ms more –, over 33 ms, the longest; the session's time against the wall's: its
+          // (v0.74: late frames – over 1.6 × the median or 8 ms more –, over 33 ms, the longest; the session's time against the wall's: its
           // steps' spread (ms, RMS of each frame's step less the median rate's) – a clock that moves in fits shakes everything)
           const med = q(0.5), late = r.dt.filter((v) => v > Math.max(med * 1.6, med + 8)).length, over33 = r.dt.filter((v) => v > 33.4).length;
           const rate = (() => { const k = []; for (let i = 1; i < r.st.length; i++) if (r.dt[i] > 0) k.push((r.st[i] - r.st[i - 1]) / r.dt[i]); k.sort((a, b) => a - b); return k.length ? k[k.length >> 1] : 1; })();
@@ -4755,7 +4755,7 @@ window.Map3D = {
                 const d = det(M); if (Math.abs(d) < 1e-12) return 0; const M0 = M.map((row, k) => [Y[k], row[1], row[2]]); return v - det(M0) / d; });
               const rm = (a, k) => { const x = a.slice(20, -20); return +(Math.sqrt(x.reduce((p, y) => p + y * y, 0) / Math.max(1, x.length)) * k).toFixed(3); };
               const lat = (X, Z) => { const rx = qr(X), rz = qr(Z); return rx.map((x, i) => x * Math.cos(r.byaw[i]) - rz[i] * Math.sin(r.byaw[i])); };
-              // (v0.73: along the car's heading too – a car that stands and leaps every second shakes there, not sideways)
+              // (v0.74: along the car's heading too – a car that stands and leaps every second shakes there, not sideways)
               const lng = (X, Z) => { const rx = qr(X), rz = qr(Z); return rx.map((x, i) => x * Math.sin(r.byaw[i]) + rz[i] * Math.cos(r.byaw[i])); };
               return { cam: { yawDeg: rm(qr(un(r.yaw)), D), pitchDeg: rm(qr(r.pitch), D), heightCm: rm(qr(r.y), 100), sideCm: rm(lat(r.cx, r.cz), 100), alongCm: rm(lng(r.cx, r.cz), 100) },
                 car: { yawDeg: rm(qr(un(r.byaw)), D), pitchDeg: rm(qr(r.bp), D), rollDeg: rm(qr(r.br), D), heightCm: rm(qr(r.by), 100), sideCm: rm(lat(r.bx, r.bz), 100), alongCm: rm(lng(r.bx, r.bz), 100) },

@@ -49,7 +49,7 @@ test("live smoothed tracks: past the last sample a standing car keeps its place 
   assert.strictEqual(sm.stateLag, require("../src/renderer/replay.js").LIVE_LAG);
   const at = sm.state("1", last - 1000);
   assert.ok(at && Math.abs(at.s - 100) < 1.5, "on its place before the last sample");
-  // (v0.73: past its newest position a car runs on at its own pace for 2 s – a standing car's pace is none)
+  // (v0.74: past its newest position a car runs on at its own pace for 2 s – a standing car's pace is none)
   const on = sm.state("1", last + 1000);
   assert.ok(on && Math.abs(on.s - at.s) < 0.5 && Math.abs(on.vs) < 0.05, "a second past the last sample: in its place");
   const held = sm.state("1", last + 3000);

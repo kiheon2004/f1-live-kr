@@ -57,7 +57,7 @@ export function presentCars(a, b, T, L) {
     const D = discreteAt(ca, cb, a.t, T), c = { ...ca };   // (estimates and everything else: a's)
     // position: interpolated on the side the car is on at T
     if (D.where === ca.where && D.where === cb.where) {
-      // (along the lap: a cubic from a's place and speed to b's – v0.73: straight from place to place, the speed drawn
+      // (along the lap: a cubic from a's place and speed to b's – v0.74: straight from place to place, the speed drawn
       // changed in a kink at every snapshot, every 50 ms at 1×. The speeds' share held to 3× the way, so it never runs
       // back or past b.)
       if (cb.where === "lap" && cb.s != null && ca.s != null) { let ds = cb.s - ca.s; if (ds < -L / 2) ds += L; if (ds > L / 2) ds -= L; c.s = wrapTo(ca.s + alongAt(ds, ca.v, cb.v, (b.t - a.t) / 1000, f), L); }

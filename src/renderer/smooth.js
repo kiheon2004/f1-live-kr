@@ -22,10 +22,10 @@ const BRIDGE_MS = 15000, BRIDGE_TOL = 1.2;   // (v0.53: a gap the speed telemetr
 const LATE_M = 20, LATE_WIN = 6000;   // (v0.53: a late position – smoothCar)
 const DEGRADED_WIN = 20000, DEGRADED_SIG = 8000;   // (v0.53: a degraded stretch's leading edge and its smoothing – smoothCar)
 const JOIN_MS = 1000;          // ms over which a stretch's ends are eased onto the raw positions next to it (v0.53)
-// Live (v0.73). F1 sends positions four to a batch, a batch about every second (measured on the 2026 recordings: half
+// Live (v0.74). F1 sends positions four to a batch, a batch about every second (measured on the 2026 recordings: half
 // within 1.02 s, 95 % within 1.3 s, 1–2 % over 1.5 s, none over 2.6 s), the telemetry in batches of its own.
 //   LIVE_LAG      ms a live car is drawn behind the session's clock: longer than batches are apart, so the moment drawn
-//                 lies inside the data nearly always (v0.72 drew 600 ms back and redid the tracks once a second by a
+//                 lies inside the data nearly always (v0.73 and before drew 600 ms back and redid the tracks once a second by a
 //                 timer of its own: the moment drawn ran past the newest sample every second, the car stood still there
 //                 – 0.4 to 1 s of every second – and leapt on with the next redo, 30–100 m at speed)
 //   LIVE_RUN_ON   ms a car on the track runs on past its newest position by its speed telemetry (a late batch), then it
@@ -634,14 +634,14 @@ export function smoothedTracks(src, world, CarTracks) {
     // is asked for is t − stateLag on these coordinates' clock)
     return { all: (t, into, vels) => tr.all(t, into, vels), state: (num, t, out) => stateOf(tr, num, t, out), coords: (num) => tr.coords[num] || null, degraded: () => tr.degraded || {}, stateLag: 0, telLag: lag, update() {}, lag, frame, snapped };
   }
-  // ---- live (v0.73) ----
+  // ---- live (v0.74) ----
   // The cars are drawn LIVE_LAG behind the session's clock (see the constants). Each car's last LIVE_WINDOW ms are redone
   // when new positions or telemetry of it have come in – asked for every frame (update), a few cars a call, so no frame
-  // carries the whole field's work (v0.72 redid twenty cars × 30 s inside one frame, once a second) – and the car's place
+  // carries the whole field's work (v0.73 and before redid twenty cars × 30 s inside one frame, once a second) – and the car's place
   // moves from the tracks as they were to the redone ones over LIVE_BLEND ms: the difference at the moment drawn is kept
   // as an offset and let go (the newest second is smoothed from one side; swapped in whole, the car stepped every second).
   // Whether the feed's positions are matched to one line, and the telemetry's lag, are looked at again every few seconds
-  // until there is data enough to tell (v0.72 decided both at the first build – from a few seconds of data, for the whole
+  // until there is data enough to tell (v0.73 and before decided both at the first build – from a few seconds of data, for the whole
   // session: no racing line and no lag when the 3D view opened within half a minute of the first positions).
   const tr = new CarTracks(); tr.coords = {};
   const built = new Map(), blend = new Map(), last = new Map(), tmpA = {}, tmpB = {};

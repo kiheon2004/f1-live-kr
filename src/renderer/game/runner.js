@@ -5,11 +5,11 @@
 //   wall time   performance.now() – only here (the engine never sees it)
 //   sim time    race.state.t (integer ms) – advanced only by step(race)
 //   render time what the 3D view and the tower draw: a steady distance behind the clock's target – a step and the sim
-//               time 40 ms of wall time cover (a late frame's: 1×: 100 ms; 10×: 450 ms; 60×: ~2.5 s; v0.73: it was twice
+//               time 40 ms of wall time cover (a late frame's: 1×: 100 ms; 10×: 450 ms; 60×: ~2.5 s; v0.74: it was twice
 //               the sim time of a frame – half of that on a 120 Hz screen, too little for a late frame there at 10×) –,
 //               inside the buffered snapshots, never past
 //               the newest one; paused, it stops where it is. It runs at the target's own pace (the wall's time × the
-//               speed), eased onto that distance (v0.73: it was one frame's worth behind, that worth taken from the steps
+//               speed), eased onto that distance (v0.74: it was one frame's worth behind, that worth taken from the steps
 //               a frame ran – 0 or 1 at 1×, 3 or 4 at 10× –: the distance swung with every frame, the render time stood
 //               where it fell behind its last value, and where a frame's steps fell short it stuck to the newest snapshot –
 //               the cars moved in fits)
@@ -66,7 +66,7 @@ export class GameRunner {
     while (b.length > this.keep) b.shift();
   }
   // one screen frame: steps (the engine's), one snapshot if anything ran, the render time moved on
-  // (ts: the frame's own time – requestAnimationFrame's, on the now() clock. v0.73: the clock moves on by the frames'
+  // (ts: the frame's own time – requestAnimationFrame's, on the now() clock. v0.74: the clock moves on by the frames'
   // interval, not by when in the frame this runs – read then, it moved by the interval ± the varying work before it,
   // 2–11 ms RMS in the 3D view (Map3D.recordLive clock±), at 300 km/h 20–40 cm of shake along the track. The engine's
   // budget is still the wall's: the clock reads a now() shifted back by that work, the whole call.)
@@ -104,7 +104,7 @@ export class GameRunner {
     if (hit) { this.speed = this.autoSlow.to; this.clock.setSpeed(this.autoSlow.to); this.slowNote = { t: hit.t ?? this.race.state.t, type: hit.type, why: [hit.type, hit.car ? "#" + hit.car : "", typeof hit.effect === "string" ? hit.effect : typeof hit.cause === "string" ? hit.cause : hit.effect?.kind || ""].filter(Boolean).join(" ") }; }
   }
   // the render time at wall time ts (now()'s clock – a frame's requestAnimationFrame time): the last frame's render time
-  // carried on at its pace to ts (up to 250 ms – the clock's own limit for a stalled frame), never past the newest snapshot. (v0.73: the 3D view's frame is a callback of
+  // carried on at its pace to ts (up to 250 ms – the clock's own limit for a stalled frame), never past the newest snapshot. (v0.74: the 3D view's frame is a callback of
   // its own – on a 120 Hz screen it draws every other refresh, and the game's frame runs after it in the same refresh: it
   // drew the render time of the refresh before, whose step against its own frames swung with every uneven refresh –
   // 3–11 ms RMS (Map3D.recordLive clock±), at 300 km/h 15–55 cm of shake along the track.)

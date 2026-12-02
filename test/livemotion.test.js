@@ -78,7 +78,7 @@ test("live: a car at speed never stands still between two batches of positions, 
   const r = mods.motionStats(frames);
   if (process.env.LIVEMOTION_PRINT) console.log(JSON.stringify({ lag: sm.telLag, snapped: sm.snapped, drawLag: sm.stateLag, cars: r.cars }));
   assert.ok(r.cars.carSecs > 100, `car seconds ${r.cars.carSecs}`);
-  // (told from the data of the first half minute, not at the first build: v0.72 decided both then, for good)
+  // (told from the data of the first half minute, not at the first build: v0.73 and before decided both then, for good)
   assert.strictEqual(sm.snapped, true, "the feed's positions are on one line");
   assert.ok(Math.abs(sm.telLag + 180) <= 60, `the telemetry's lag found: ${sm.telLag} ms`);
   assert.ok(r.cars.heldMsPerSec <= 2, `held ${r.cars.heldMsPerSec} ms a second`);

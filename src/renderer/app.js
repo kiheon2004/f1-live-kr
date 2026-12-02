@@ -419,7 +419,7 @@
   }
 
   // ---------- frame loop ----------
-  // (v0.73: the live clock steps with the FRAMES – the frame's own time on the wall's clock: its timestamp plus the
+  // (v0.74: the live clock steps with the FRAMES – the frame's own time on the wall's clock: its timestamp plus the
   // wall's offset from the performance clock, that offset's highest of late (Date.now() is whole ms, so a reading is up to
   // 1 ms under it) let down by 0.6 ms a second to follow the wall's drift. Read as Date.now() wherever the tick fell
   // in the frame, the session's time moved on by the frame's interval ± the varying work before it – 5–20 ms RMS (2026
@@ -454,7 +454,7 @@
   requestAnimationFrame(frame);
 
   const uiCost = {};   // development: time spent per panel (window.F1KR.uiCost)
-  const uiLast = [0, 0];   // development (v0.73): [the frame's time, ms the panels took in it] – Map3D.motionRec ties late frames to them
+  const uiLast = [0, 0];   // development (v0.74): [the frame's time, ms the panels took in it] – Map3D.motionRec ties late frames to them
   // While playing (or live), the panels are brought up to date every 250 ms – spread over the next frames, a few ms
   // of them a frame, instead of all in one frame (the board alone takes 5–16 ms: with the rest, every fourth of a
   // second a frame came late and the 3D cockpit cameras juddered). Panels the expanded map covers aren't redrawn
