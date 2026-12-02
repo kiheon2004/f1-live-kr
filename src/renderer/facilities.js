@@ -1275,12 +1275,16 @@ export const FACILITIES = [
     id: "silverstone-start-gantry", name: "Silverstone – the start lights' gantry over the Hamilton Straight", kind: "tower",
     venue: [2], loc: ["Silverstone"], years: [2011, null],
     status: "trial",
-    // Just beyond the sky bridge: a dark lattice from the hotel side of the track across it and the grass strip to the pit
-    // wall, 37.3 m; its light panel hangs over the track on the side the grid looks at. It stands 8.9 m towards the
-    // hotel from its place in aerial imagery: there its pit-side leg stood in this app's pit lane, 5.9 m before the
-    // garage fronts (here the lane is 12 m wide, then comes the 8 m walkway behind the pit wall at the track's edge –
-    // this app draws the track 14 m wide, the real one is 20 m). As placed (2026 race): the pit-side leg on the walkway,
-    // 5.9 m behind the track's edge; the other 17.4 m beyond the far edge, 2.4 m before the front of the stand there.
+    // Just beyond the sky bridge: a dark lattice across the track, 37.3 m in this model; its light panel hangs over the
+    // track on the side the grid looks at. It stands 8.9 m towards the hotel from the place first read in aerial
+    // imagery: there its pit-side leg stood in this app's pit lane, 5.9 m before the garage fronts.
+    // Since the track is surveyed (2026-12-02, tools/track/silverstone.json – 14.5 m between the white lines here): the
+    // pit-side leg stands 6.4 m beyond the pit-side line, between the pit wall and the pit lane; the other 16.4 m beyond
+    // the far line, 2.4 m before the front of the stand there; the panel within a metre of the track's middle.
+    // NOT its real size yet: measured again on the survey's two pictures (August 2022 aerial, June 2025 satellite) the
+    // girder is about 28 m – from just outside the far white line (8.3 m from the track's middle) to the pit lane's
+    // kerb (19.5 m on the pit side). The first reading took in the girder's shadow on the hotel side. The model is to be
+    // made again at that length and then set on those two points; a 37.3 m girder cannot stand on both.
     // `footprint`: its leg on the hotel side only – the beam lies over the track, and rain must fall under it.
     replaces: { names: /^\(no map record makes way\)$/ },
     model: { file: "sil_gantry.glb", anchor: [52.0694701, -1.0224063], heading: 215.14, lights: { y: [6.1, 7.4], z: 0.9, face: 1 },
