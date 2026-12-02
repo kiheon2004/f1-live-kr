@@ -10,7 +10,7 @@ import { buildScenery } from "./scenery.js";
 import { smoothedTracks, steadiness, racingLine, trackFrame, speedIntegral, LIVE_LAG, LIVE_RUN_ON } from "./smooth.js";
 import { pitLaneTest } from "./lanemember.js";
 import { motionStats } from "./motioncheck.js";
-import { rawYaw } from "./heading.js";
+import { rawYaw, turnStep } from "./heading.js";
 import { gridMemo } from "./armswap.js";
 import { GRID_RULES, ASSIGN_TOL, BLEND, fitGrid, slotS, slotLat, gridWeight, leaveBase, assignSlots, poleSideFor, surveyedGrid, slotCount, surveyedBoxes } from "./grid.js";
 import { START_DATA } from "./startdata.js";
@@ -2090,7 +2090,8 @@ function updateCars(dt) {
       const exitSlide = aLong > 4 && speed < 45 && Math.abs(aLat) > 8 ? Math.min(1, (aLong - 4) / 6) * Math.min(1, (Math.abs(aLat) - 8) / 10) * 0.035 * Math.sign(aLat) : 0;
       const beta = Math.max(-0.035, Math.min(0.035, aLat * 0.0006)) + exitSlide;
       const yaw = pathYaw + beta, dy = wrap(yaw - c.yaw);
-      if (!c.has || jumpT || Math.abs(dy) > 1.2) c.yaw = yaw; else c.yaw += dy * (1 - Math.exp(-sdt * 30));
+      // (v0.74: no faster than the car can turn at its speed – heading.js turnStep)
+      if (!c.has || jumpT || Math.abs(dy) > 1.2) c.yaw = yaw; else c.yaw += turnStep(dy, 1 - Math.exp(-sdt * 30), sdt, speed);
       c.pathYaw = pathYaw; c.yawRate = yawRate; c.slide = exitSlide;
       // the road's slope over ±4 m
       F.at(sD + 4, 0, PA); F.at(sD - 4, 0, PB);
