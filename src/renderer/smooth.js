@@ -119,6 +119,7 @@ export function racingLine(samples, margin = 0.75) {
   const n = samples.length;
   const px = new Float64Array(n), pz = new Float64Array(n), nx = new Float64Array(n), nz = new Float64Array(n);
   const lo = new Float64Array(n), hi = new Float64Array(n), a = new Float64Array(n);
+  const sv = samples.map((s) => !!s.sv);
   samples.forEach((s, i) => {
     px[i] = s.p.x; pz[i] = s.p.z; nx[i] = s.nor.x; nz[i] = s.nor.z;
     let L = (s.L ?? 7) - margin, R = (s.R ?? -7) + margin;
@@ -141,11 +142,31 @@ export function racingLine(samples, margin = 0.75) {
     }
   }
   // the finest scale doesn't fully settle (a point-to-point roughness of a centimetre or so – a car following
-  // it flutters): smoothed over ±8 m and clamped again, twice
+  // it flutters): smoothed over ±8 m and clamped again, twice.
+  // (v0.73: where the edges are surveyed, the smoothed line is not cut off at the limit but pushed back inside it by a
+  // smooth bump – a surveyed edge is the white line itself and turns as sharply as the paint does (the corner of the
+  // inside kerb at Silverstone's Vale: the edge 0.9 m further in over 6 m), and a line cut off at a limit `margin` inside
+  // it took that corner: 15° within 2 m, every car, every lap. The bump is as high as the most the line is over the
+  // limit within ±PK samples, smoothed over the same: never less than that excess, so the line is still inside after it;
+  // where the line is clear of the limits nothing moves. Elsewhere – and at every unsurveyed circuit – as before.)
   const K = 12, W = Array.from({ length: 2 * K + 1 }, (_, j) => Math.exp(-0.5 * ((j - K) / 4) ** 2)), ws = W.reduce((x, y) => x + y, 0);
+  const anySv = sv.some((x) => x), PK = 4, PW = Array.from({ length: 2 * PK + 1 }, (_, j) => Math.exp(-0.5 * ((j - PK) / (PK / 2)) ** 2)), pw = PW.reduce((x, y) => x + y, 0);
+  const bump = (d) => {
+    const m = new Float64Array(n), o = new Float64Array(n);
+    for (let i = 0; i < n; i++) { let e = 0; for (let j = -PK; j <= PK; j++) e = Math.max(e, d[(i + j + n) % n]); m[i] = e; }
+    for (let i = 0; i < n; i++) { let v = 0; for (let j = -PK; j <= PK; j++) v += m[(i + j + n) % n] * PW[j + PK]; o[i] = v / pw; }
+    return o;
+  };
   for (let pass = 0; pass < 2; pass++) {
     const b = new Float64Array(n);
-    for (let i = 0; i < n; i++) { let v = 0; for (let j = -K; j <= K; j++) v += a[(i + j + n) % n] * W[j + K]; b[i] = Math.min(hi[i], Math.max(lo[i], v / ws)); }
+    for (let i = 0; i < n; i++) { let v = 0; for (let j = -K; j <= K; j++) v += a[(i + j + n) % n] * W[j + K]; b[i] = v / ws; }
+    if (anySv) {
+      const dl = new Float64Array(n), dh = new Float64Array(n);
+      for (let i = 0; i < n; i++) if (sv[i]) { dl[i] = Math.max(0, lo[i] - b[i]); dh[i] = Math.max(0, b[i] - hi[i]); }
+      const up = bump(dl), dn = bump(dh);
+      for (let i = 0; i < n; i++) if (sv[i]) b[i] += up[i] - dn[i];
+    }
+    for (let i = 0; i < n; i++) b[i] = Math.min(hi[i], Math.max(lo[i], b[i]));
     a.set(b);
   }
   return a;
