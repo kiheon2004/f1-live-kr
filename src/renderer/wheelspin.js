@@ -63,7 +63,7 @@ export const ODO = { gap: 3000, span: 1000, still: 0.8 };   // ms between sample
 //  3. Live, the newest speed sample is up to ~1 s old (the batches above): odometerAt held its distance until the next
 //     batch – the wheels stood for most frames and jumped ~1 s worth (2025 Monza fed live: 95 % of moving frames frozen,
 //     jumps to 147 m). Past the newest speed sample it now goes on by the positions where they reach further (and map3d
-//     asks at the time the car is drawn – live 0.6 s back), holding only where the car's drawn position holds too.
+//     asks at the time the car is drawn – live smooth.js LIVE_LAG back), holding only where the car's drawn position holds too.
 
 // the car standing at t by its positions (≤ t only): moved under ODO.still m/s over the ODO.span ms before; never
 // standing without positions near t (a gap in them must not stop the wheels)

@@ -30,7 +30,7 @@ test("positions as typed arrays per car: same positions, lap and outline as the 
   assert.ok(b.carPoints(1000).length <= 1100 && b.carPoints(1000).length > 500);
 });
 
-test("live smoothed tracks: past the last sample a car keeps its place (still) for up to 4 s, as its drawn position does", async () => {
+test("live smoothed tracks: past the last sample a standing car keeps its place for up to 4 s, as its drawn position does", async () => {
   const { smoothedTracks } = await import("../src/renderer/smooth.js");
   const { CarTracks } = require("../src/renderer/replay.js");
   // a circle of 1 km, samples every metre; the car stands at s ≈ 100 m, positions at 4 Hz
@@ -45,11 +45,15 @@ test("live smoothed tracks: past the last sample a car keeps its place (still) f
   const src = { isLive: true, car: {}, tracks: { cars: { 1: { t, x, y, z, n: N } } } };
   const sm = smoothedTracks(src, world, CarTracks);
   sm.update(1e9);
-  const last = t[N - 1] + 600;   // (live state is read 600 ms back)
+  const last = t[N - 1] + sm.stateLag;   // (live state is read LIVE_LAG back – smooth.js; the same number in LiveSource)
+  assert.strictEqual(sm.stateLag, require("../src/renderer/replay.js").LIVE_LAG);
   const at = sm.state("1", last - 1000);
   assert.ok(at && Math.abs(at.s - 100) < 1.5, "on its place before the last sample");
-  const held = sm.state("1", last + 1000);
-  assert.ok(held, "held a second past the last sample");
+  // (v0.73: past its newest position a car runs on at its own pace for 2 s – a standing car's pace is none)
+  const on = sm.state("1", last + 1000);
+  assert.ok(on && Math.abs(on.s - at.s) < 0.5 && Math.abs(on.vs) < 0.05, "a second past the last sample: in its place");
+  const held = sm.state("1", last + 3000);
+  assert.ok(held, "held three seconds past the last sample");
   assert.ok(Math.abs(held.s - at.s) < 0.5 && held.vs === 0);
   assert.strictEqual(sm.state("1", last + 5000), null, "not past 4 s");
 });

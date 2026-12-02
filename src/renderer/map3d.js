@@ -7,8 +7,9 @@
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { buildScenery } from "./scenery.js";
-import { smoothedTracks, steadiness, racingLine, trackFrame, speedIntegral } from "./smooth.js";
+import { smoothedTracks, steadiness, racingLine, trackFrame, speedIntegral, LIVE_LAG, LIVE_RUN_ON } from "./smooth.js";
 import { pitLaneTest } from "./lanemember.js";
+import { motionStats } from "./motioncheck.js";
 import { rawYaw } from "./heading.js";
 import { gridMemo } from "./armswap.js";
 import { GRID_RULES, ASSIGN_TOL, BLEND, fitGrid, slotS, slotLat, gridWeight, leaveBase, assignSlots, poleSideFor, surveyedGrid, slotCount, surveyedBoxes } from "./grid.js";
@@ -681,7 +682,7 @@ function aeroPose(c, num, st, est, t, src) {
   if (!world?.samples?.length) { out.open = 0; out.front = 0; out.estimated = true; out.why = "no lap line"; return out; }
   const X = aeroCtx(src, t), I = c.aeroIn || (c.aeroIn = {});
   // (v0.45: the zone's entry from the car's own track coordinates – smooth.js coords – at the moment its place st is for:
-  // live 0.6 s behind the newest data; the telemetry on its own clock (lag), live never past the newest moment t – a
+  // live LIVE_LAG behind the session's clock; the telemetry on its own clock (lag), live never past the newest moment t – a
   // replay reads up to t + lag: the same moment as the place, all of it recorded)
   const sm = smooth.src === src ? smooth.tr : null;
   I.allowed = X.allowed; I.spans = X.Z.spans; I.L = X.Z.L; I.s = st ? st.s : null; I.speed = c.speed * 3.6; I.tel = src.car?.[num] || null;
@@ -1739,9 +1740,12 @@ function smoothFor(src) {
     const job = smooth;
     setTimeout(() => { if (smooth !== job) return; try { job.tr = smoothedTracks(src, world, window.ReplayKit.CarTracks); } catch (e) { console.warn("smooth", e); } job.pending = false; }, 50);
   }
-  if (smooth.tr && src.isLive) smooth.tr.update(performance.now());
+  // (frameCost.smooth: ms the steadied tracks took to redo in this frame – development, Map3D.motionRec)
+  // (live: the cars whose data has moved on are redone, a few a frame – smooth.js; the session's time shown goes with it)
+  if (smooth.tr && src.isLive) { const a = performance.now(); if (smooth.tr.update(a, app().t)) frameCost.smooth += performance.now() - a; }
   return smooth.tr;
 }
+const frameCost = { smooth: 0, cars: 0 };
 // ---------- cars on the grid ----------
 // What the field looks like at time t from the data up to t only (cached per 250 ms, shared by every car): the raw
 // positions on the lap line (s, d), who is standing (telemetry speed ≤ 2 km/h now and a second ago; without telemetry,
@@ -1959,7 +1963,7 @@ function lightLeds(c, num, t, src) {
   setFlagLights(c.model, ts === "5" ? "#ff2414" : ts === "2" || ts === "4" || ts === "6" || ts === "7" ? "#ffb21a" : null);
 }
 // the wheels' angles (front, rear) and how much their markings smear this frame (car3d.js setSmear)
-const LIVE_LAG = 600;   // (ms: a live car is drawn this far behind the newest data – replay.js LiveSource.positionsInto)
+// (LIVE_LAG – smooth.js: ms a live car is drawn behind the session's clock; the same in replay.js LiveSource.positionsInto)
 function rollWheels(c, st, est, F, t, v) {
   const P = c.model.userData.profile, W = c.wheelSt || (c.wheelSt = { f: { a: null, t: null }, r: { a: null, t: null }, t: null, pos: new THREE.Vector3(), has: false });
   const pitU = est?.pit ? est.u : c.pit?.u;
@@ -1969,11 +1973,11 @@ function rollWheels(c, st, est, F, t, v) {
   const speed = st ? st.vs : (est?.pit ? est.vs : c.speed * (moved ? fwd : 1));
   const dts = W.t == null ? 0 : (t - W.t) / 1000;
   // (the telemetry's odometer where the car has speed data, on by its positions over holes in it – one measure on
-  // every path; else from the path. Asked at the moment the car is drawn: live 0.6 s back – replay.js / smooth.js
-  // LiveSource positions – and no later than its newest position, where the drawn car holds (CarTracks.at) – so the
-  // wheels neither run ahead of the car nor wait on a speed batch not in yet)
+  // every path; else from the path. Asked at the moment the car is drawn: live LIVE_LAG back – replay.js / smooth.js
+  // LiveSource positions – and no later than the drawn car runs on past its newest position (smooth.js LIVE_RUN_ON;
+  // then it holds – CarTracks.at) – so the wheels neither run ahead of the car nor wait on a speed batch not in yet)
   const src = app().src, tel = src?.car?.[c.num], trk = src?.tracks?.cars?.[c.num] || null;
-  const tw = !src?.isLive ? t : trk?.n ? Math.min(t - LIVE_LAG, Math.max(trk.t[trk.n - 1], t - LIVE_LAG - 4000)) : t - LIVE_LAG;
+  const tw = !src?.isLive ? t : trk?.n ? Math.min(t - LIVE_LAG, Math.max(trk.t[trk.n - 1] + (st ? LIVE_RUN_ON : 0), t - LIVE_LAG - 4000)) : t - LIVE_LAG;
   const odo = tel || trk ? odometerAt(tel, tw, trk) : null;
   let fa, ra;
   c.spinSrc = odo != null ? "odo" : "path"; c.spinD = odo;   // (development: recordSpin)
@@ -4128,7 +4132,7 @@ function frame(now) {
   cornerMarks();
   const A = app();
   if (world && game) gameCars(dt);
-  else if (world && A?.src) updateCars(dt);
+  else if (world && A?.src) { const c0 = devRec ? performance.now() : 0; updateCars(dt); if (devRec) frameCost.cars = performance.now() - c0; }
   if (world) updateCamera(dt);
   if (world) updateCorners(dt);
   if (devRec) devRec(now, dt);
@@ -4599,6 +4603,45 @@ window.Map3D = {
     return JSON.stringify({ buildMs: build, lag: tr.lag, raw: steadiness(src.tracks, src, world, t0, t1, tr.lag), steady: steadiness(tr, src, world, t0, t1, tr.lag) });
   },
   rawTracks(on) { devRawTracks = !!on; return "ok"; },
+  // development (v0.73): the circuit as the steadied tracks see it – the lap line's samples, the centre, the pit lane's
+  // path – so a recorded session can be played through LiveSource + smooth.js outside the app (test/livereal.test.js)
+  worldDump() {
+    if (!world?.samples) return "no world";
+    const r = (v) => (Number.isFinite(v) ? +v.toFixed(3) : null), S = world.samples.map((q) => [r(q.p.x), r(q.p.y), r(q.p.z), +q.tan.x.toFixed(5), +q.tan.z.toFixed(5), +q.nor.x.toFixed(5), +q.nor.z.toFixed(5), r(q.L), r(q.R), r(q.line), q.sv ? 1 : 0, r(q.tL), r(q.tR)]);
+    return JSON.stringify({ key: world.sourceKey || null, center: world.center, samples: S, pitLane: world.pitLane ? world.pitLane.pts.map((q) => [r(q.x), r(q.z)]) : null });
+  },
+  // development (v0.73): how evenly the cars move on screen over the next `secs` s of REAL frames – the frame loop's own
+  // frames and the app's own clock, so a live session's path (the newest data running out between two batches, the
+  // steadied tracks redone as the frames go by) is what is measured: motioncheck.js motionStats – ms a second a car at
+  // speed stands still, its jumps along and across, the frames that came late and what ran in them. (poseScan drives
+  // the session's time itself and never passes there.) o.nums: only these cars; o.raw: the frames themselves too;
+  // o.trace: one car's every frame [s into the run, x, z, speed shown km/h, telemetry km/h, how it is posed, s, d, ms its
+  // data reaches past the moment drawn, degraded stretches, traffic's offsets along / across]
+  motionRec(secs = 30, o = {}) {
+    return new Promise((done) => {
+      const frames = [], nums = o.nums ? new Set(o.nums.map(String)) : null, ui0 = JSON.stringify(window.F1KR.uiCost?.() || {});
+      let t0 = null;
+      const tagOf = (c) => (c.est ? "est" : c.pit ? "pit" : c.grid && c.grid.state !== "free" ? "grid" : c.onTrack ? "trk" : "raw");
+      frameCost.smooth = 0;
+      devRec = (now) => {
+        const A = app(), src = A.src, sm = smooth.src === src ? smooth.tr : null, tl = A.t - (sm?.stateLag || (src?.isLive ? LIVE_LAG : 0));
+        if (t0 == null) t0 = now;
+        const row = { now, t: A.t, carsMs: frameCost.cars, smoothMs: frameCost.smooth, cars: {} }; frameCost.smooth = 0;
+        for (const [num, c] of cars) { if (!c.has || !c.obj.visible || (nums && !nums.has(num))) continue; const tel = src.carAt?.(num, tl); row.cars[num] = [c.obj.position.x, c.obj.position.z, c.yaw, tel && !(tel.thr > 100) ? tel.speed / 3.6 : null, tagOf(c)];   // (held telemetry – throttle 104 – is no yardstick: smooth.js heldTelemetry)
+          // (the traced car: where it is on its steadied track, how far its data reaches past the moment drawn (ms), whether its stretch is a degraded one)
+          if (o.trace && String(o.trace) === num) { const co = sm?.coords?.(num), dg = sm?.degraded?.()[num]; row.tr = [c.onTrack && c.st ? +c.st.s.toFixed(2) : null, c.onTrack && c.st ? +c.st.d.toFixed(2) : null, co ? Math.round((co.end ?? co.t[co.t.length - 1]) - tl) : null, dg?.length || 0, +(c.trafS || 0).toFixed(2), +(c.trafD || 0).toFixed(2)]; } }
+        frames.push(row);
+        if (now - t0 < secs * 1000) return;
+        devRec = null;
+        const src2 = app().src, sm2 = smooth.src === src2 ? smooth.tr : null, res = motionStats(frames, o);
+        res.live = !!src2?.isLive; res.steadied = !!sm2; res.snapped = sm2 ? !!sm2.snapped : null; res.telLag = sm2?.telLag ?? null; res.drawLag = sm2?.stateLag ?? null; res.rate = app().rate ?? null;
+        res.ui = { before: JSON.parse(ui0), after: window.F1KR.uiCost?.() || {} };
+        if (o.trace) { const k = String(o.trace), tr = []; let q = null; for (const f of frames) { const p = f.cars[k]; if (!p) { q = null; continue; } const dts = q ? (f.t - q.t) / 1000 : 0; tr.push([+((f.now - t0) / 1000).toFixed(3), +p[0].toFixed(2), +p[1].toFixed(2), q && dts > 0 ? Math.round((Math.hypot(p[0] - q.p[0], p[1] - q.p[1]) / dts) * 3.6) : null, p[3] == null ? null : Math.round(p[3] * 3.6), p[4], ...(f.tr || [])]); q = { t: f.t, p }; } res.trace = tr; }
+        if (o.raw) res.raw = frames;
+        done(JSON.stringify(res));
+      };
+    });
+  },
   // development: the GPU's own time for drawing the 3D view (EXT_disjoint_timer_query_webgl2), median and 90th
   // percentile over `n` frames, ms
   gpuTime(n = 60) {

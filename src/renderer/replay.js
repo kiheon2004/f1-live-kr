@@ -935,6 +935,11 @@
     return best ? pts.slice(best[0], best[1] + 1) : null;
   }
 
+  // ms a live car is drawn behind the source's clock (the same number in smooth.js, which the 3D view's steadied tracks
+  // use): F1 sends positions four to a batch, a batch about every second – half within 1.02 s, 95 % within 1.3 s, 1–2 %
+  // over 1.5 s (2026 recordings). At 600 ms (until v0.72) the moment drawn ran past the newest sample between any two
+  // batches and the car stood there for the rest of the second, then leapt on.
+  const LIVE_LAG = 1500;
   // Live feed with an optional delay so the screen matches a delayed TV broadcast.
   class LiveSource {
     constructor() {
@@ -1105,11 +1110,11 @@
     // Live stream time is this computer's clock; UTC is the server's.
     utcAt(t = this.t) { return t + this.skew; }
     msAt(utc) { return utc - this.skew; }
-    // a small lag so we interpolate between real samples
-    positionsAt(t = this.t) { return this.tracks.all(t - 600); }
-    supportAt(t = this.t) { return this.supportTracks.all(t - 600); }
-    supportLast(t = this.t) { const o = {}; for (const n of Object.keys(this.supportTracks.cars)) { const s = this.supportTracks.lastAt(n, t - 600); if (s) o[n] = { ...s, t: s.t + 600 }; } return o; }
-    positionsInto(t, into, vels) { return this.tracks.all(t - 600, into, vels); }
+    // a lag so we interpolate between real samples (LIVE_LAG)
+    positionsAt(t = this.t) { return this.tracks.all(t - LIVE_LAG); }
+    supportAt(t = this.t) { return this.supportTracks.all(t - LIVE_LAG); }
+    supportLast(t = this.t) { const o = {}; for (const n of Object.keys(this.supportTracks.cars)) { const s = this.supportTracks.lastAt(n, t - LIVE_LAG); if (s) o[n] = { ...s, t: s.t + LIVE_LAG }; } return o; }
+    positionsInto(t, into, vels) { return this.tracks.all(t - LIVE_LAG, into, vels); }
     laps(num, t = this.t) { return this.tracker.laps(num, t); }
     raceLapAt(ms) { return lapAtMs(this.lapMarks, ms); }
     stints(num) { return stintsOf(this, num); }
@@ -1132,7 +1137,7 @@
     }
   }
 
-  const API = { Replay, LiveSource, CarTracks, SUPPORT_NUMS, isSupportNum, LapTracker, PitLog, StatusLog, TyreLog, merge, newMessages, applyMessages, resetMessages, toSec, clockMs, parseUtc, extractLap, findLap, outlineFrom,
+  const API = { Replay, LiveSource, LIVE_LAG, CarTracks, SUPPORT_NUMS, isSupportNum, LapTracker, PitLog, StatusLog, TyreLog, merge, newMessages, applyMessages, resetMessages, toSec, clockMs, parseUtc, extractLap, findLap, outlineFrom,
     pitLoss, pitRejoin, gapSec, deletedLaps, deletedLapsMemo, canvasPixels, separateCars, CAR_LEN, CAR_WID, carAt, GEAR_GAP, carTrace, timeAtDistance, sampleAt, HELD, REWIND, dropHeld, heldRun };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.ReplayKit = API;
 })(typeof window !== "undefined" ? window : globalThis);
