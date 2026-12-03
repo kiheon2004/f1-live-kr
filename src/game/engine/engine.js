@@ -55,11 +55,11 @@ import { CARS_2026_TABLE, TRACK_TAU_2026 } from "../data/params/cars-2026.js";
 import { CARS_2025_LOO } from "../data/params/cars-2025-loo.js";
 import { CARS_2026_LOO } from "../data/params/cars-2026-loo.js";
 // per-team fitted car coefficients by season (calibrate.mjs; 2024 has none – one wet race – so the base car). A race that
-// was one of the calibration races is played with the table fitted WITHOUT it (cars-<season>-loo.js) – since v0.74 the
+// was one of the calibration races is played with the table fitted WITHOUT it (cars-<season>-loo.js) – since v0.75 the
 // race being played never shapes its cars (GAME_PLAN 2nd edition, 2026-12-03). Track grip τ is 1 for every race: the
 // per-race τ the calibration found (cars-<season>.js TRACK_TAU_*) came from that race's own speed traces, so it is no
 // longer read (validation without it: ±3 s/lap – reported as a limit).
-// A save from before v0.74 has no state.basis: it opens as it was made – the full season table, the race's own τ, the
+// A save from before v0.75 has no state.basis: it opens as it was made – the full season table, the race's own τ, the
 // v1 weather generator (BASIS_OLD); new races carry BASIS (both saved with the race).
 const TEAM_CARS = { 2025: CARS_2025_TABLE, 2026: CARS_2026_TABLE }, LOO_CARS = { ...CARS_2025_LOO, ...CARS_2026_LOO }, TRACK_TAU = { ...TRACK_TAU_2025, ...TRACK_TAU_2026 };
 export const BASIS = { cars: "loo", weatherGen: 2 }, BASIS_OLD = { cars: "full", weatherGen: 1 };
@@ -79,7 +79,7 @@ const tauFor = (sc, basis) => (basis.cars === "loo" ? 1 : TRACK_TAU[sc.meta.id] 
 // bend a metre of the lap line is less road, and cars nose to tail there were drawn up to 0.9 m into each other – a car short
 // of that is held back (<= 0.25 m a step, at the other's speed – no contact), the room check of a lateral move uses it, and
 // contacts are resolved from the front of the queue back
-export const ENGINE_VERSION = "0.74.0-engine.1";   // (v0.74: generated weather from lights out + climate, leave-one-out cars, τ 1 – state.basis)
+export const ENGINE_VERSION = "0.75.0-engine.1";   // (v0.75: generated weather from lights out + climate, leave-one-out cars, τ 1 – state.basis)
 // the coefficient / rule fingerprint (params/version.js) – saves and results carry both; see MODEL
 export { PARAMS_VERSION, PARAMS_HASH } from "../data/params/version.js";
 import { PARAMS_VERSION as PV } from "../data/params/version.js";
@@ -171,7 +171,7 @@ function buildCache(race, { carParams = null, driverParams = null } = {}) {
   const tau = tauFor(sc, basis);
   race.cache = { T, PT, cars, drivers, profiles, alloc, tau, tauEst: basis.cars === "loo" || !(sc.meta.id in TRACK_TAU), ep: energyParams(season), truth: weatherTruth(rec, { mode: race.state.weatherMode, seed: race.state.seed, minutes: 240, climate, gen: basis.weatherGen }),
     surface: race.cache?.surface || null, w: {}, carById: null, ghostProf: {} };
-  // (a new race: the surface at lights out – generated weather starts it from the pre-race record's rain, v0.74; "real"
+  // (a new race: the surface at lights out – generated weather starts it from the pre-race record's rain, v0.75; "real"
   // keeps the dry start it always had)
   if (!race.state.surface) race.state.surface = saveSurface(race.state.weatherMode === "generated" && basis.weatherGen >= 2 ? preRaceSurface(newSurface(T), rec.slice().sort((a, b) => a.t - b.t)) : newSurface(T));
   race.cache.surface = loadSurface(race.state.surface);

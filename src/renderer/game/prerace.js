@@ -257,7 +257,7 @@ async function start() {
   const V = P.validate(G.plans, ctxOf(sc)); if (!V.ok) { paint(); return; }
   const T = P.toEngine(G.plans), EK = HM.energyKo(season());
   // (generated weather: the race starts from the forecast's lights-out state and the circuit's climate, never the real
-  // race's record – GAME_PLAN 2nd edition, v0.74)
+  // race's record – GAME_PLAN 2nd edition, v0.75)
   const runOpts = { seed: G.seed, userTeam: G.teamKey, weatherMode: "generated", plans: T.plans, ai: true };
   G.startPlans = JSON.parse(JSON.stringify(T.plans));   // (the plans as the race starts – the result screen compares against them)
   try {

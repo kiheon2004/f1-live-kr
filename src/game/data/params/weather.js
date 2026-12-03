@@ -24,9 +24,9 @@ export const WEATHER = {
   fcSdPerH: { v: 1.0, unit: "logit/h", est: true, range: [0.3, 2], why: "growth of the forecast error per hour ahead" },
   fcShiftPerH: { v: 12, unit: "min/h", est: true, range: [3, 30], why: "spread of the forecast's timing error per hour ahead (when the rain comes)" },
   // generated weather (no real record): a Markov chain of dry / light / heavy rain per minute
-  genP: { v: { dryToLight: 0.004, lightToDry: 0.05, lightToHeavy: 0.02, heavyToLight: 0.08 }, unit: "1/min", est: true, why: "transition chances per minute of the generated rain (a moderately unsettled day); since v0.74 dry → light comes from the circuit's CLIMATE instead (dryToLight: old saves only) and light → heavy is scaled by the climate's heavy factor" },
+  genP: { v: { dryToLight: 0.004, lightToDry: 0.05, lightToHeavy: 0.02, heavyToLight: 0.08 }, unit: "1/min", est: true, why: "transition chances per minute of the generated rain (a moderately unsettled day); since v0.75 dry → light comes from the circuit's CLIMATE instead (dryToLight: old saves only) and light → heavy is scaled by the climate's heavy factor" },
   genRate: { v: { light: 2, heavy: 9 }, unit: "mm/h", est: true, why: "intensity of generated light / heavy rain" },
-  // generated temperatures (v0.74): they start from the last record before lights out and wander from there (seeded) –
+  // generated temperatures (v0.75): they start from the last record before lights out and wander from there (seeded) –
   // never the race's own minute-by-minute record
   genAirSd: { v: 0.8, unit: "°C", est: true, range: [0, 3], why: "spread of the air temperature's wander around its value at lights out (AR(1))" },
   genAirTau: { v: 60, unit: "min", est: true, range: [10, 240], why: "time constant of the air temperature's wander" },
@@ -41,7 +41,7 @@ export const WEATHER = {
   preRace: { v: 120, unit: "min", est: true, range: [0, 240], why: "how much of the record BEFORE lights out wets the track at the start (rain known before the race, like the grid; the race's own record after lights out is never used)" },
 };
 
-// Circuit climate for the generated weather (v0.74, GAME_PLAN 2nd edition, user 2026-12-03: the race's weather is generated,
+// Circuit climate for the generated weather (v0.75, GAME_PLAN 2nd edition, user 2026-12-03: the race's weather is generated,
 // never the real race's record). pRain: the chance of rain at some point in a two-hour race window at the circuit's usual
 // race date – GAME ESTIMATES from general climate knowledge (dry season / desert ≈ 0.01, a typical European summer race
 // 0.15–0.3, the wettest venues 0.4+), not fitted to any race and in particular not to the race being played. heavy:
@@ -77,4 +77,4 @@ export const CLIMATE = {
   153: clim("Madrid, September", 0.08),
 };
 export const climateOf = (circuitKey) => CLIMATE[circuitKey] || CLIMATE.default;
-export const WEATHER_PARAMS_VERSION = 2;   // (v0.74: generated temperatures, the pre-race record, the circuit climate)
+export const WEATHER_PARAMS_VERSION = 2;   // (v0.75: generated temperatures, the pre-race record, the circuit climate)

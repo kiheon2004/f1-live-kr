@@ -12,7 +12,7 @@ const M = async () => { INV ??= await import("../../src/game/engine/inventory.js
 // laps:rain sequence → the race (stops after the sequence or at the flag)
 async function rainRace(seq, { seed = 4, prep = null, basis = null } = {}) {
   const [E] = await M();
-  // (the real record – dry at Hungary – under the rain the test writes in: the game plays generated weather since v0.74)
+  // (the real record – dry at Hungary – under the rain the test writes in: the game plays generated weather since v0.75)
   const r = E.createRace({ scenario: SC, seed, ai: true, weatherMode: "real", ...(basis ? { basis: E[basis] } : {}) }); prep?.(r);
   const T = r.cache.truth;
   for (const [laps, rain] of seq) {
@@ -26,10 +26,10 @@ let INV; const stints = (c) => INV.stintsOf(c.laps).map((x) => ({ c: x.compound,
 const cls = (c) => (c === "INTERMEDIATE" ? "I" : c === "WET" ? "W" : "D");
 
 test("heavy rain: dry → intermediate → wet → intermediate → dry, each change with the water then (not straight back on noise)", async () => {
-  // (v0.74: on the cars and track grip this case was written with – the v0.73 season table, Hungary's own τ 1.033. The
+  // (v0.75: on the cars and track grip this case was written with – the v0.73 season table, Hungary's own τ 1.033. The
   // rain here is written 12 min ahead each step, so the forecast always says it stops within 12 min: whether a fresh wet
   // pays over the next 10 laps is close by construction. At τ 1 Red Bull's two cars stay on intermediates through the
-  // 20 mm/h laps and lose ≈ 4 s a lap to the cars on wets – reported with the v0.74 change, not hidden: the AI's margin)
+  // 20 mm/h laps and lose ≈ 4 s a lap to the cars on wets – reported with the v0.75 change, not hidden: the AI's margin)
   const r = await rainRace([[8, 0], [6, 2.5], [14, 20], [10, 5], [30, 0]], { basis: "BASIS_OLD" });
   for (const n of ["4", "81", "16", "1"]) {
     const seq = stints(r.state.cars.find((c) => c.num === n)).map((s) => cls(s.c)).filter((x, i, a) => i === 0 || x !== a[i - 1]).join("");

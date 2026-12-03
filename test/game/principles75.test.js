@@ -1,8 +1,8 @@
-// v0.74 (GAME_PLAN 2nd edition, user decision 2026-12-03): a game race never takes in what really happened in the race.
+// v0.75 (GAME_PLAN 2nd edition, user decision 2026-12-03): a game race never takes in what really happened in the race.
 //   – the weather during the race is generated: it starts from the last record before lights out and the circuit's
 //     climate; the record after lights out is never read (the real-record mode stays for tests and tools);
 //   – a calibration race is played with the car table fitted WITHOUT it, and track grip τ = 1;
-//   – a save from before v0.74 (no state.basis) opens as it was made.
+//   – a save from before v0.75 (no state.basis) opens as it was made.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs"), path = require("node:path");
@@ -113,7 +113,7 @@ test("a calibration race runs on the table fitted without it, with τ = 1; other
   for (const [k, v] of Object.entries(values(CARS_2025_TABLE[je.teamKey]))) assert.strictEqual(j.cache.cars[je.num][k], v);
 });
 
-test("a save from before v0.74 (no basis) opens as it was made: season table, the race's own τ, its weather mode", async () => {
+test("a save from before v0.75 (no basis) opens as it was made: season table, the race's own τ, its weather mode", async () => {
   const e = await E(), { CARS_2025_TABLE, TRACK_TAU_2025 } = await import("../../src/game/data/params/cars-2025.js"), { values } = await import("../../src/game/data/params/param.js");
   const r = e.createRace({ scenario: JPN, seed: 4, weatherMode: "real" });
   for (let i = 0; i < 200; i++) e.step(r);

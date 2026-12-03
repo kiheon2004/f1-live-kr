@@ -263,7 +263,7 @@ function golden(f, a, b, it = 24) { const g = (Math.sqrt(5) - 1) / 2; let c = b 
 const traceLoss = (p) => p.mse + W_LAP * p.dLap * p.dLap;
 
 // ---------------------------------------------------------------------------------------------------------------------
-// exclude: a race id left out of both sets – the leave-one-out fit for that race (v0.74, GAME_PLAN 2nd edition: the race
+// exclude: a race id left out of both sets – the leave-one-out fit for that race (v0.75, GAME_PLAN 2nd edition: the race
 // being played must not shape the cars it is played with)
 export function calibrate({ season, scen, rounds = 3, evals = 450, log = console.log, noCorners = true, exclude = null }) {
   const set0 = SETS[season], base = carBase(season), B = bounds(season), t0 = theta0(season);
@@ -479,7 +479,7 @@ export function writeParams(res, file) {
   fs.writeFileSync(file, L.join("\n") + "\n");
 }
 
-// the leave-one-out tables (v0.74): one per-team car table per calibration race, fitted without that race (calibrate
+// the leave-one-out tables (v0.75): one per-team car table per calibration race, fitted without that race (calibrate
 // --exclude <id> --out <dir>/loo-<season>, one run each), written into one params file the engine reads when that race
 // is played (and τ = 1 there: the race's own track grip factor came from its own traces)
 export function writeLooParams(season, dir, file) {
