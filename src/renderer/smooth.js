@@ -304,7 +304,11 @@ export function speedIntegral(car, lag = 0, from = null, tail = false) {
 // positions. The lag (ms) that best lines up the speed from the positions with the telemetry speed, over a
 // sample of cars and moments (median error), is applied to the telemetry.
 // (null: too little data to tell – a live session's first half minute; minN: samples a car needs to count; info.pairs)
-function telemetryLag(src, minN = 200, info = null) {
+// fast (live, v0.74): at most 1500 of the pairs, the lag looked for every 250 ms and then every 50 ms around the best –
+// the live view asks every 5 s until it has enough data, inside a frame: the full search grew to 28 ms a call there
+// (2026 Monza fed live, the first half minute), a dropped frame each time.
+// (exported for development: run/lagcheck.js compares the fast search with the full one)
+export function telemetryLag(src, minN = 200, info = null, fast = false) {
   const pairs = [];
   for (const [num, c] of Object.entries(src.tracks.cars)) {
     const car = src.car?.[num];
@@ -319,15 +323,19 @@ function telemetryLag(src, minN = 200, info = null) {
   }
   if (info) info.pairs = pairs.length;
   if (pairs.length < 300) return null;
+  const use = fast && pairs.length > 1500 ? pairs.filter((_, i) => i % Math.ceil(pairs.length / 1500) === 0) : pairs;
   const speedAt = (car, t) => { const T = car.t; let lo = 0, hi = T.length - 1; if (t <= T[0] || t >= T[hi]) return null; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; } const f = (t - T[lo]) / (T[hi] - T[lo] || 1); return car.v[lo] + (car.v[hi] - car.v[lo]) * f; };
   let best = 0, bestErr = Infinity;
-  for (let lag = -2500; lag <= 2500; lag += 50) {
+  const tryLag = (lag) => {
     const err = [];
-    for (const [t, v, car] of pairs) { const w = speedAt(car, t + lag); if (w != null) err.push(Math.abs(w - v)); }
+    for (const [t, v, car] of use) { const w = speedAt(car, t + lag); if (w != null) err.push(Math.abs(w - v)); }
     err.sort((a, b) => a - b);
     const med = err[Math.floor(err.length / 2)];
     if (med < bestErr) { bestErr = med; best = lag; }
-  }
+  };
+  if (!fast) { for (let lag = -2500; lag <= 2500; lag += 50) tryLag(lag); return best; }
+  for (let lag = -2500; lag <= 2500; lag += 250) tryLag(lag);
+  const mid = best; for (let lag = mid - 200; lag <= mid + 200; lag += 50) if (lag !== mid) tryLag(lag);
   return best;
 }
 
@@ -755,7 +763,7 @@ export function smoothedTracks(src, world, CarTracks) {
       wall = now; if (t != null) shownT = t;
       if (!settled && now - decidedAt >= LIVE_DECIDE_MS) {
         decidedAt = now;
-        const info = {}, l = telemetryLag(src, 40, info); if (l != null) lag = l;
+        const info = {}, l = telemetryLag(src, 40, info, true); if (l != null) lag = l;
         if (snapped == null) snapped = isSnapped(src, frame, world, 3);
         settled = l != null && snapped != null && info.pairs >= LIVE_SETTLED;
       }
