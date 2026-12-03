@@ -521,22 +521,30 @@ export function preRaceStrategy(race, team, { top = 4, start = {} } = {}) {
   const view = publicView(race, team); view.lapS = ltOfMu(M, 0.95 * M.muTrack * M.pace);
   const ents = new Map(sc.entries.map((e) => [String(e.num), e]));
   const scns = scenarios(M, est, view, "pre");
-  const firstStop = [];
+  const mateStops = [];
   const cars = M.nums.map((num, i) => {
     const carS = S.cars.find((c) => c.num === num), stock = {}; for (const x of carS?.sets || []) stock[x.compound] = (stock[x.compound] || 0) + 1;   // (pre-race: every set of the allocation)
     const st = { num, lap: 0, total: S.totalLaps, cur: null, used: [], sets: 0, stock: carS?.sets ? stock : null };
     let cands = evaluate(M, est, st, planCandidates(M, est, st, { top: 10 }).filter((c) => !start[num] || c.stints[0].compound === start[num]), scns);
-    // the second car: the same first in-lap as its teammate costs it a queue behind the teammate's stop (cars close on
-    // the grid run close early on) – the same plan a lap either side is offered and scored with that
-    const q = PIT.workBase.v + AI.queueMargin, clash = (c) => (i > 0 && c.stints.length > 1 && c.stints[0].laps === firstStop[0] ? q : 0);
+    // the second car: an in-lap its teammate's best plan also uses costs it a queue behind the teammate's stop (cars
+    // close on the grid run close early on) – v0.75: EVERY shared in-lap counts (two cars on the same 2-stop plan stop
+    // together twice; before, only the first stop was priced), and the three cheapest plans that share one are offered
+    // with their shared stops a lap either side too, scored with that. (The screen's advice only: the AI plans its
+    // cars itself, ai.js – a race's result does not depend on this.)
+    const q = PIT.workBase.v + AI.queueMargin, stopsOf = (c) => { let L = 0; return c.stints.slice(0, -1).map((x) => (L += x.laps)); };
+    const clash = (c) => (i > 0 && mateStops.length ? q * stopsOf(c).filter((L) => mateStops.includes(L)).length : 0);
     cands.forEach((c) => { c.queue = clash(c); });
     cands.sort((a, b) => a.mean + a.queue - (b.mean + b.queue));
-    if (cands[0]?.queue > 0) {
-      const b0 = cands[0], sh = [-1, 1].map((d) => { const x = b0.stints.map((y) => ({ ...y })); x[0].laps += d; x[1].laps -= d; return { stints: x, stops: b0.stops, window: b0.window }; }).filter((c) => c.stints[0].laps >= 1 && c.stints[1].laps >= 1);
-      for (const c of evaluate(M, est, st, sh, scns)) { c.queue = 0; cands.push(c); }
-      cands.sort((a, b) => a.mean + a.queue - (b.mean + b.queue));
+    const sh = [];
+    for (const b0 of cands.slice(0, 3).filter((c) => c.queue > 0)) for (const d of [-1, 1]) {
+      const x = b0.stints.map((y) => ({ ...y })), sl = stopsOf(b0);
+      for (let k = 0; k < x.length - 1; k++) if (mateStops.includes(sl[k])) { x[k].laps += d; x[k + 1].laps -= d; }
+      if (x.every((y) => y.laps >= 1)) sh.push({ stints: x, stops: b0.stops, window: b0.window });
     }
-    const best = cands[0]; if (best) firstStop[i] = best.stints[0].laps;
+    // (scored together with the others: sdRel is a plan's spread against the average of the plans scored with it – the
+    // shifted plans scored alone read as nearly riskless)
+    if (sh.length) { cands = evaluate(M, est, st, [...cands, ...sh], scns); cands.forEach((c) => { c.queue = clash(c); }); cands.sort((a, b) => a.mean + a.queue - (b.mean + b.queue)); }
+    const best = cands[0]; if (best && i === 0) mateStops.push(...stopsOf(best));
     return { num, tla: ents.get(String(num))?.tla, grid: S.cars.find((c) => c.num === num)?.grid ?? null,
       best: best && describe(best, st, best.mean), alternatives: best ? cands.slice(1, top).map((c) => describe(c, st, best.mean)) : [] };
   });
@@ -568,7 +576,8 @@ export function preRaceStrategy(race, team, { top = 4, start = {} } = {}) {
 function describe(c, st, bestMean) {
   const plan = toPlan(st, c);
   return { key: c.stints.map((s) => `${s.compound[0]}${s.laps}`).join("-"), plan, stints: c.stints.map((s) => ({ compound: s.compound, laps: s.laps, mode: s.mode })),
-    stops: c.stops, window: c.window, mean: +c.mean.toFixed(1), sd: +c.sd.toFixed(1), sdRel: +c.sdRel.toFixed(1), p10: +c.p10.toFixed(1), p90: +c.p90.toFixed(1), vsBest: +(c.mean - bestMean).toFixed(1) };
+    stops: c.stops, window: c.window, mean: +c.mean.toFixed(1), sd: +c.sd.toFixed(1), sdRel: +c.sdRel.toFixed(1), p10: +c.p10.toFixed(1), p90: +c.p90.toFixed(1), vsBest: +(c.mean - bestMean).toFixed(1),
+    queue: +(c.queue || 0).toFixed(1) };   // (v0.75: the second car's wait behind its teammate's first stop, s – the screen's cards)
 }
 
 // ---------- in-race pit alternatives for the player (v0.50 request §5-2) ----------

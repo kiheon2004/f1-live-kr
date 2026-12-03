@@ -1,3 +1,10 @@
+// v0.75 (GAME_PLAN 2nd edition, stage 2): the screen opens on THREE CARDS per driver – 안정 / 공격 / 도박, picked by
+// cards3.js from the estimator's ten candidates – with one rain strip on the lap axis, "two cars the same strategy" or
+// "split the bet", and the start button: a first-time player picks (or keeps the 안정 cards, applied when the numbers
+// come) and starts. No predicted position anywhere (the estimate knows only the team's own car). Everything below –
+// the timeline editor, start modes, the AI assist, the sets, the estimate's spread, the seed – is the "직접 편집" view,
+// unchanged.
+//
 // The pre-race strategy screen (v0.50 request §9-2): the two drivers' plans on ONE lap axis stay the core – stints
 // coloured by compound (letter + colour), the stops as handles to drag, the estimator's pit windows hatched, the team's
 // forecast as a strip over the same laps, the recommendation as a faint row under each plan to compare against, and a
@@ -17,12 +24,13 @@ import { esc, raceKo, CMP_KO, CMP_1, PACE_KO, cmpChip, compoundsFor, NO_INVENTOR
 import * as P from "./planedit.js";
 import * as HM from "./hudmodel.js";
 import { createEstimator } from "./estimator.js";
+import * as K from "./cards3.js";
 import { PIT } from "../../game/data/params/pit.js";
 import { AI } from "../../game/data/params/ai.js";
 
 const QUEUE_S = PIT.workBase.v + AI.queueMargin;   // (a second car stopping behind its teammate: the first one's stop + roll-in)
 let EST = null, startErr = null;
-const SEL = { num: null, i: 0, showRec: true };
+const SEL = { num: null, i: 0, showRec: true, view: "cards", link: "same", autoFor: null };
 const est = () => EST || (G.engine && G.strat ? (EST = createEstimator({ engine: G.engine, strat: G.strat, onChange: () => { if (G.step === "prerace") repaintNumbers(); } })) : null);
 const season = () => G.sc?.meta?.season ?? G.season ?? 2025;
 
@@ -48,15 +56,18 @@ export function paintBody() {
   if (G.scErr) return `<div class="ui-state bad"><b>경기를 열지 못했어요</b><span>${esc(G.scErr)}</span><button class="ui-btn" data-act="go:menu">← 메뉴</button></div>`;
   if (!sc) return `<div class="ui-state"><i class="ui-spin"></i><b>경기 자료를 읽는 중</b></div>`;
   ensurePlans(sc);
-  const m = sc.meta, mine = myCars(sc), total = sc.race.laps, V = P.validate(G.plans, ctxOf(sc)), R = recOf(sc);
+  const R0 = recOf(sc); autoCards(sc, R0);
+  const m = sc.meta, mine = myCars(sc), total = sc.race.laps, V = P.validate(G.plans, ctxOf(sc)), R = R0;
   if (!SEL.num || !G.plans[SEL.num]) SEL.num = String(mine[0]?.num ?? "");
   SEL.recPainted = !!R;
   const short = Object.fromEntries(mine.map((e) => [e.num, R?.inventory ? setsShort(G.plans[e.num], R.inventory.cars?.[e.num]) : null]));
   const shortBad = Object.values(short).some((x) => x?.length);
   const ready = !!G.engine && V.ok && !shortBad;
+  if (SEL.view !== "edit") return paintCards(sc, mine, total, V, R, ready, shortBad);
   return `<div class="gp">
     <header class="gp-head">
       <button class="ui-btn ghost sm" data-act="go:menu">← 차고</button>
+      <button class="ui-btn ghost sm" data-act="pre:view" data-v="cards" title="전략 카드 화면으로">← 카드로</button>
       <div class="gp-title"><h2>출발 전 전략</h2><span>${esc(raceKo(m.event))} · ${esc(m.date)} · <b class="num">${total}랩</b> · 랩 ${(sc.track.L / 1000).toFixed(3)} km</span></div>
       <label class="g-field gp-seed" title="같은 시드 + 같은 계획·지시 = 같은 경기">시드 <input class="ui-input num" type="number" min="1" max="999999" value="${G.seed}" data-chg="pre:seed"></label>
       <div class="gp-go"><button class="ui-btn primary" data-act="pre:start" ${ready ? "" : "disabled"}>레이스 시작</button>
@@ -75,6 +86,84 @@ export function paintBody() {
     </div></div>`;
 }
 export { paintBody as paint };
+
+// ---------- the card view (v0.75, the default) ----------
+// the cards of every car, from the estimator's answer (null until it comes). The first car's cards stand alone; the
+// second car's are priced against the first car's PRESENT plan (a queue for every shared stop lap)
+function cardsOf(R) {
+  if (!R?.cars) return null;
+  const out = {}, first = R.cars[0];
+  for (const c of R.cars) {
+    const mate = c === first || !G.plans[first.num] ? null : P.stopLaps(G.plans[first.num]);
+    out[c.num] = K.pickCards([c.best, ...(c.alternatives || [])], { pitLoss: R.pitLoss?.s ?? 20, mateStops: mate, queueS: QUEUE_S });
+  }
+  return out;
+}
+const order2 = (R, nums) => { const f = String(R?.cars?.[0]?.num ?? ""); return [...nums].sort((a, b) => (String(b) === f) - (String(a) === f)); };
+const kindOf = (pk, plan) => pk?.cards.find((c) => P.sameStints(plan, { stints: c.x.plan }))?.kind || null;
+const withModes = (num, x, kind) => { const p = G.plans[num]; return P.planFrom(x.plan, { src: "card:" + kind, pace: p?.pace ?? null, energy: p?.energy ?? null, assist: p?.assist ?? true }); };
+// the numbers came and the plans are still the engine's defaults: the 안정 cards go on (once per race, team and seed –
+// a plan the player has touched is never replaced)
+function autoCards(sc, R) {
+  const key = `${G.sid}|${G.teamKey}|${G.seed}`, CK = cardsOf(R);
+  if (!CK || SEL.autoFor === key) return;
+  SEL.autoFor = key;
+  // (the first car first: the second car's cards depend on the first car's plan)
+  for (const n of order2(R, myCars(sc).map((e) => e.num))) { const pk = cardsOf(R)[n], st = pk?.cards.find((c) => c.kind === "stable"); if (st && G.plans[n]?.src === "default") G.plans[n] = withModes(n, st.x, "stable"); }
+}
+function setCard(sc, num, kind) {
+  const R = recOf(sc); if (!cardsOf(R)) return;
+  const put = (n, k) => { const CK = cardsOf(R), c = CK[n]?.cards.find((x) => x.kind === k) || CK[n]?.cards[0]; if (c) G.plans[n] = withModes(n, c.x, c.kind); };
+  const nums = myCars(sc).map((e) => String(e.num)), f = String(R.cars[0]?.num ?? "");
+  if (SEL.link === "same") { for (const n of order2(R, nums)) put(n, kind); return; }
+  put(num, kind);
+  // (split: the first car's change can move the second car's cards – it keeps its kind, re-priced)
+  if (String(num) === f) for (const n of nums) if (n !== f) { const k = kindOf(cardsOf(R)[n], G.plans[n]) || kindOfSrc(G.plans[n]); if (k) put(n, k); }
+}
+const kindOfSrc = (p) => (p?.src?.startsWith("card:") ? p.src.slice(5) : null);
+function paintCards(sc, mine, total, V, R, ready, shortBad) {
+  const m = sc.meta, CK = cardsOf(R), E = est();
+  const all = CK ? Object.values(CK).flatMap((x) => x.cards) : [], risk = K.riskScale(all);
+  const lapS = R?.cars?.[0]?.best ? R.cars[0].best.mean / total : null;
+  const fc = R && lapS ? HM.forecastOnLaps(R.weather.blocks, lapS, total) : [];
+  const pct = (lap) => HM.lapPct(lap, total);
+  const wx = `<div class="gc-wx" title="팀 예보의 비 확률 – 예상 랩타임으로 랩에 맞춘 대략값 (게임 예보, 실제 경기의 비는 쓰지 않아요)"><span>비</span><div class="gp-wx">${fc.map((b) => `<i style="left:${pct(b.from)};width:${pct(b.to - b.from)};--p:${b.p}" title="${Math.round(b.from) + 1}–${Math.round(b.to)}랩 무렵 비 확률 ${Math.round(b.p * 100)}%"></i>`).join("")}</div><small class="num">${R ? `${Math.round((R.weather.pRainMax || 0) * 100)}%` : ""}</small></div>`;
+  const card = (e, c) => {
+    const x = c.x, on = P.sameStints(G.plans[e.num], { stints: x.plan });
+    let prev = 0;
+    const segs = x.plan.map((st, i) => { const from = prev; prev = st.toLap; return `<i class="cmp-bg-${esc(st.compound)}" style="left:${pct(from)};width:${pct(st.toLap - from)}">${i < x.plan.length - 1 ? `<em class="num">${st.toLap}</em>` : ""}</i>`; }).join("");
+    const win = x.window ? `<b class="gc-win" style="left:${pct(x.window[0] - 1)};width:${pct(x.window[1] - x.window[0] + 1)}" title="첫 피트 창 ${x.window[0]}–${x.window[1]}랩"></b>` : "";
+    return `<button class="gc-card ${on ? "on" : ""}" data-act="pre:card" data-num="${esc(e.num)}" data-kind="${c.kind}" aria-pressed="${on}" title="${esc(K.KIND_WHY[c.kind])} · ${esc(x.key)}${c.queue > 0 ? ` · 동료 뒤 피트 대기 약 ${Math.round(c.queue)}초 포함` : ""}">
+      <span class="gc-k"><b>${K.KIND_KO[c.kind]}</b><small>${x.stops ? `${x.stops}스톱` : "무정차"}</small></span>
+      <span class="gc-bar">${segs}${win}</span>
+      <span class="gc-n"><span class="num">${esc(K.vsText(c))}</span><small>위험</small><i class="gc-risk" style="--r:${risk(c).toFixed(3)}" title="위험: 다른 후보와 견준 퍼짐 ±${Math.round(x.sdRel)}초 (세이프티카·비는 모든 계획에 같이 들어가 빼고 봄)"></i></span></button>`;
+  };
+  const rows = mine.map((e) => {
+    const pk = CK?.[e.num], grid = (sc.grid?.slots || []).find((s) => String(s.num) === String(e.num))?.pos;
+    const own = pk && !kindOf(pk, G.plans[e.num]) && G.plans[e.num]?.src !== "default";
+    return `<section class="gc-car" style="--tc:${esc(e.colour || "#888")}"><h3><b>${esc(e.tla)}</b> <small class="num">${grid ? `${grid}번 그리드` : ""}</small>${own ? ` <small class="gc-own">직접 편집한 계획</small>` : ""}</h3>
+      <div class="gc-cards">${pk ? pk.cards.map((c) => card(e, c)).join("") : ""}</div></section>`;
+  }).join("");
+  // which card is not shown, for which driver and why (one line): as fast and as risky as a card shown, or no plan of
+  // that kind in budget
+  const ko = (ks) => ks.map((k) => K.KIND_KO[k]).join(", ");
+  const dropped = CK ? mine.flatMap((e) => { const pk = CK[e.num]; if (!pk) return [];
+    return [pk.dropped.length && `${e.tla}: ${ko(pk.dropped)} 카드는 보이는 카드와 시간·위험 차이가 1초도 안 돼 뺐어요.`, pk.missing.length && `${e.tla}: ${ko(pk.missing)} 카드에 맞는 계획이 최선 근처에 없어요.`].filter(Boolean); }).join(" ") : "";
+  const status = !G.engine ? "" : !E ? `<p class="g-pending">전략 추정기 없음</p>` : !R ? `<div class="ui-state"><i class="ui-spin"></i><span>${E.status === "failed" ? `계산 실패: ${esc(E.err || "?")}` : "전략 계산 중 – 기본 계획으로 바로 시작해도 돼요"}</span></div>` : "";
+  return `<div class="gp gc">
+    <header class="gp-head">
+      <button class="ui-btn ghost sm" data-act="go:menu">← 차고</button>
+      <div class="gp-title"><h2>${esc(raceKo(m.event))}</h2><span class="num">${total}랩</span></div>
+      <div class="ui-seg sm gc-link" role="group" aria-label="두 차의 전략">${[["same", "두 차 같은 전략"], ["split", "나눠 걸기"]].map(([k, t]) => `<button data-act="pre:link" data-v="${k}" aria-pressed="${SEL.link === k}">${t}</button>`).join("")}</div>
+      <div class="gp-go"><button class="ui-btn primary" data-act="pre:start" ${ready ? "" : "disabled"}>레이스 시작</button>
+        ${!G.engine ? `<small>${esc(G.engineErr === "checking" ? "게임 엔진 여는 중…" : "게임 엔진을 열지 못했어요")}</small>` : !V.ok || shortBad ? `<small>계획을 직접 편집에서 고쳐 주세요</small>` : startErr ? `<small>${esc(startErr)}</small>` : ""}</div>
+    </header>
+    ${status}${wx}${rows}
+    ${dropped ? `<p class="muted gd-small">${esc(dropped)}</p>` : ""}
+    ${V.team.length ? V.team.map((w) => `<p class="g-warn">⚠ ${esc(w.text)}</p>`).join("") : ""}
+    <p class="gc-more"><button class="ui-btn ghost sm" data-act="pre:view" data-v="edit">직접 편집 →</button></p>
+  </div>`;
+}
 
 // one row per car on the shared lap axis (+ the recommendation's faint row), the forecast strip over it, the stops as
 // drag handles, the pit windows, a same-lap double stop marked across both rows
@@ -226,6 +315,21 @@ document.addEventListener("pointerup", () => {
 const edit = (num, f) => { G.plans[num] = f(G.plans[num]); startErr = null; paint(); };
 export function onClick(act, b) {
   if (act === "start") { start(); return; }
+  if (act === "view") { SEL.view = b.dataset.v === "edit" ? "edit" : "cards"; paint(); return; }
+  if (act === "link") {
+    SEL.link = b.dataset.v === "split" ? "split" : "same";
+    // (splitting: the second car takes another card than the first; joining: the second takes the first's)
+    const sc = G.sc, mine = sc ? myCars(sc) : [], CK = cardsOf(recOf(sc));
+    if (CK && mine.length === 2) {
+      const [a, b2] = order2(recOf(sc), mine.map((e) => String(e.num)));
+      const k0 = kindOf(CK[a], G.plans[a]) || kindOfSrc(G.plans[a]) || "stable", k1 = kindOf(CK[b2], G.plans[b2]) || kindOfSrc(G.plans[b2]);
+      const other = (CK[b2]?.cards || []).find((c) => c.kind !== k0)?.kind;
+      if (SEL.link === "split" && k1 === k0 && other) setCard(sc, b2, other);
+      if (SEL.link === "same") setCard(sc, a, k0);
+    }
+    startErr = null; paint(); return;
+  }
+  if (act === "card") { if (G.sc) setCard(G.sc, b.dataset.num, b.dataset.kind); startErr = null; paint(); return; }
   if (act === "selMove") { const n = G.plans[SEL.num]?.stints.length || 1; SEL.i = Math.max(0, Math.min(n - 1, SEL.i + +b.dataset.d)); paint(); return; }
   const num = b.dataset.num, i = +b.dataset.i, total = G.sc?.race.laps;
   if (!num || !G.plans[num]) return;
