@@ -130,7 +130,10 @@ test("traffic account vs a solo run: a car held 5 laps behind a slower team-mate
 
 test("the wake acts where its cause acts: dirty air (lost downforce) slows a follower more in fast corners than in slow ones", async () => {
   const E = await eng(), T_ = await trf();
-  const r = E.createRace({ scenario: subset(load(GB), ["16", "44"], 15), seed: 1 });
+  // (track grip 1, the sample the test was written on: since v0.75 Silverstone 2025 plays Silverstone 2026's τ 1.054 –
+  // more grip makes two of its three fast corners nearly flat, they leave the corner list, and the "mean" is one corner,
+  // which loses 12.6–12.7 % at either grip. Measured with run/wake_probe.cjs, 2026-12-03)
+  const r = E.createRace({ scenario: subset(load(GB), ["16", "44"], 15), seed: 1, basis: { cars: "loo", weatherGen: 2 } });
   for (let i = 0; i < 400; i++) E.step(r);     // (envelopes computed, cars running)
   const A = r.state.cars.find((c) => c.num === "16"), B = r.state.cars.find((c) => c.num === "44"), T = r.cache.T, tc = r.cache.tc;
   const prof = r.cache.profiles["44"].prof;

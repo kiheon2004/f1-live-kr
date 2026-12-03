@@ -104,7 +104,10 @@ test("team order 'swap': nobody slows to a crawl while the place is given, and i
   // behind it, or dropping back from a corner it had lost – both down to 3–5 m/s for a minute; and "the car ahead"
   // lets the other by, read every step, gave the place back as soon as the other's nose was in front)
   const E = await import("../../src/game/engine/engine.js");
-  const r = E.createRace({ scenario: subset(load(MON), ["4", "81"], 14), seed: 1, driverParams: { 4: { compliance: 1 }, 81: { compliance: 1 } } });
+  // (v0.75: on the cars this case was found with – the v0.73 season table, Monza's own τ, the real weather record. With
+  // the leave-one-out cars at τ 1 the place is given after 65.5 s instead of 51 s: where the cars are when the order
+  // applies, not how the order is carried out – 4 runs: 17–70 s, never below 26 m/s)
+  const r = E.createRace({ scenario: subset(load(MON), ["4", "81"], 14), seed: 1, driverParams: { 4: { compliance: 1 }, 81: { compliance: 1 } }, basis: E.BASIS_OLD, weatherMode: "real" });
   const a = r.state.cars.find((c) => c.num === "4"), b = r.state.cars.find((c) => c.num === "81");
   for (let i = 0; i < 40 * 20; i++) E.step(r);
   const ahead = a.dist > b.dist ? a : b, behind = ahead === a ? b : a;
@@ -131,7 +134,10 @@ test("a car that spins in a corner is gone round by the whole train behind it �
   // the side with the room where it stands; the car behind chose once, stopped against the edge behind it or hit it)
   const train = ["10", "27", "23", "22"], pair = ["87", "22"];
   for (const [id, s0, nums, gap] of [[HUN, 3750, train, 12], [HUN, 620, train, 12], [HUN, 2300, train, 12], [JPN, 765, pair, 60], [JPN, 740, pair, 60]]) {
-    const r = E.createRace({ scenario: subset(load(id), nums, gap), seed: 1 }), T = r.cache.T, tc = r.cache.tc;
+    // (v0.75: on the cars these cases were found with – the v0.73 season table, the race's own τ, the real weather record.
+    // At τ 1 the Suzuka follower has closed to 29 m (0.6 s) when the leader spins, not the case's 0.9 s, and stops 6 m
+    // behind it without contact until it moves off – a different case)
+    const r = E.createRace({ scenario: subset(load(id), nums, gap), seed: 1, basis: E.BASIS_OLD, weatherMode: "real" }), T = r.cache.T, tc = r.cache.tc;
     const car = (n) => r.state.cars.find((c) => c.num === n), lead = car(nums[0]), before = new Map();
     let spunAt = null, vMin = Infinity, hop = 0;
     for (let i = 0; i < 200 * 20; i++) {

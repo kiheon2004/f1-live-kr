@@ -102,9 +102,10 @@ test("SC deployed: the AI re-plans after its reaction delay and boxes cars whose
 test("rain at Silverstone 2025, the player's cars on pre-race plans: a tyre-family switch the AI orders is the tyre fitted at the next stop (an event re-plan in between doesn't put the dry plan back) – for the AI's own cars and the player's", async () => {
   const { createRace, step } = await E(), S = await import("../../src/game/engine/strategy.js");
   const SIL = JSON.parse(fs.readFileSync(path.join(__dirname, "../fixtures/game/2025-07-06_British_Grand_Prix_2025-07-06_Race.scenario.json"), "utf8"));
-  const P = S.preRaceStrategy(createRace({ scenario: SIL, seed: 1, userTeam: "McLaren" }), "McLaren");
+  // (the real record's rain: a test of the AI on a known rain timeline – the game itself plays generated weather, v0.75)
+  const P = S.preRaceStrategy(createRace({ scenario: SIL, seed: 1, userTeam: "McLaren", weatherMode: "real" }), "McLaren");
   const plans = Object.fromEntries(P.cars.map((c) => [c.num, { stints: c.best.plan, by: "player" }]));   // (as the game screen passes them)
-  const r = createRace({ scenario: SIL, seed: 1, ai: true, userTeam: "McLaren", plans });
+  const r = createRace({ scenario: SIL, seed: 1, ai: true, userTeam: "McLaren", plans, weatherMode: "real" });
   while (r.state.leaderLap < 24 && !r.state.finished) step(r);
   let checked = 0, mclaren = 0;
   for (const [team, T] of Object.entries(r.state.ai.teams)) for (const num of Object.keys(T.cars)) {

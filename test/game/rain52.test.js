@@ -7,7 +7,7 @@ const GBR = JSON.parse(fs.readFileSync(path.join(__dirname, "../fixtures/game/20
 
 test("British 2025 (rain): one rainStart and one rainEnd, in order; laps carry water / rain; a restore mid-shower logs the same", async () => {
   const E = await import("../../src/game/engine/engine.js");
-  const a = E.createRace({ scenario: GBR, seed: 2, userTeam: "Ferrari", ai: true });
+  const a = E.createRace({ scenario: GBR, seed: 2, userTeam: "Ferrari", ai: true, weatherMode: "real" });   // (the real record's rain, v0.75)
   while (a.state.t < 25 * 60000) E.step(a);
   const b = E.loadRace(E.saveRace(a), GBR);
   for (const r of [a, b]) while (r.state.t < 40 * 60000) E.step(r);

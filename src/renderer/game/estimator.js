@@ -5,7 +5,8 @@
 //
 // Every number is the ENGINE's strategy estimator (src/game/engine/strategy.js): the team's own model of the race, with
 // what the team may know before the start (no future weather truth, no real results). Nothing here steps a race.
-//   recommend  preRaceStrategy(race, team) – the estimator's best plan per car, its alternatives, the pit-loss estimate,
+//   recommend  preRaceStrategy(race, team, { top: 10 }) – the estimator's best plan per car, its alternatives (all nine:
+//              the screen's three cards are picked from them, cards3.js – v0.75), the pit-loss estimate,
 //              the season's rule, the team's pit conflicts, the forecast (computed once per race/seed/team)
 //   evalPlan   the player's own plan through the same model and the same seeded scenarios: mean race time, spread
 //              (sd, 10–90 %), and per stop the window of in-laps within +2 s of the best lap for that stop (others fixed)
@@ -62,7 +63,7 @@ export function createEstimator({ engine, strat, delay = 300, later = (f) => set
     try {
       const race = await piece(g, () => raceFor(sc, seed, team));
       if (!cache.has("rec|" + ck)) {
-        const rec = await piece(g, () => { try { return { ok: true, v: strat.preRaceStrategy(race, team) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
+        const rec = await piece(g, () => { try { return { ok: true, v: strat.preRaceStrategy(race, team, { top: 10 }) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
         cache.set("rec|" + ck, rec); onChange(E);
       } else E.stats.hits++;
       for (const num of Object.keys(plans)) {
