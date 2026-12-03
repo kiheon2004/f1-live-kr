@@ -419,6 +419,13 @@
   }
 
   // ---------- frame loop ----------
+  // (v0.74: the live clock steps with the FRAMES – the frame's own time on the wall's clock: its timestamp plus the
+  // wall's offset from the performance clock, that offset's highest of late (Date.now() is whole ms, so a reading is up to
+  // 1 ms under it) let down by 0.6 ms a second to follow the wall's drift. Read as Date.now() wherever the tick fell
+  // in the frame, the session's time moved on by the frame's interval ± the varying work before it – 5–20 ms RMS (2026
+  // Monza fed live, Map3D.recordLive clock±): at 300 km/h 40–160 cm of shake along the track, on every car and camera.)
+  let wallOff = -Infinity;
+  const frameWall = (now) => { const o = Date.now() - performance.now(); wallOff = Math.max(o, wallOff - 0.01); if (wallOff - o > 50) wallOff = o; return now + wallOff; };
   function frame(now) {
     // (a live connection keeps its state current while a replay is on screen, so its queue doesn't pile up)
     if (mode !== "live" && live.queue.length) live.tick();
@@ -428,9 +435,9 @@
       replay.seek(t);
       renderAll(false); paceUi(now);
     } else if (mode === "live" && src === live && homeOn) {
-      live.tick();   // (the home screen covers the timing screen: the state stays current, nothing is drawn)
+      live.tick(frameWall(now));   // (the home screen covers the timing screen: the state stays current, nothing is drawn)
     } else if (mode === "live" && src === live) {
-      live.tick();
+      live.tick(frameWall(now));
       // A new session, or a fresh snapshot after a reconnect: lists start over and old messages don't alert again.
       const key = live.state.SessionInfo?.Key;
       if (key !== liveKey || live.epoch !== liveEpoch) {
@@ -447,6 +454,7 @@
   requestAnimationFrame(frame);
 
   const uiCost = {};   // development: time spent per panel (window.F1KR.uiCost)
+  const uiLast = [0, 0];   // development (v0.74): [the frame's time, ms the panels took in it] – Map3D.motionRec ties late frames to them
   // While playing (or live), the panels are brought up to date every 250 ms – spread over the next frames, a few ms
   // of them a frame, instead of all in one frame (the board alone takes 5–16 ms: with the rest, every fourth of a
   // second a frame came late and the 3D cockpit cameras juddered). Panels the expanded map covers aren't redrawn
@@ -463,6 +471,7 @@
     // (at least one a frame, then more while under 3 ms)
     const a = performance.now();
     while (uiQueue.length) { const [name, fn] = uiQueue.shift(); timed(name, fn); if (performance.now() - a > 3) break; }
+    uiLast[0] = now; uiLast[1] = performance.now() - a;
   }
   const timed = (name, fn) => { const a = performance.now(); fn(); const d = performance.now() - a; const s = uiCost[name] || (uiCost[name] = { n: 0, total: 0, max: 0 }); s.n++; s.total += d; s.max = Math.max(s.max, d); };
   function renderAll(heavy) {
@@ -1718,6 +1727,7 @@
     get rate() { return mode === "replay" ? (playing ? speed : 0) : live?.paused ? 0 : 1; },
     // Circuit location as F1 names it ("Monte Carlo", "Kuala Lumpur") and the local start hour of the session.
     utcNow: () => (src ? src.utcAt(src.now()) : null),
+    uiLast: () => uiLast,
     uiCost: () => Object.fromEntries(Object.entries(uiCost).map(([k, v]) => [k, { avg: +(v.total / v.n).toFixed(2), max: +v.max.toFixed(1) }])),
     // Car positions across the session (decimetres), thinned to ~150k points: the 3D view measures how wide
     // the track really is from where the cars drove.
