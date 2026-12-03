@@ -31,7 +31,8 @@ import { createEnergy, iceCap, ersCap, splitPower, stepEnergy, energyLap, socFra
 import { createDriver, setPaceMode, stepDriver, utilisation, tyreHeatFactor } from "./driver.js";
 import { newPitState, newBoxes, pitCall, pitCancel, pitOnLap, pitStep, lapCapForPit, IN_LANE } from "./pit.js";
 import { PIT } from "../data/params/pit.js";
-import { weatherTruth, truthAt, forecastAt, newSurface, surfaceStep, waterAt, rubberAt, segOf, saveSurface, loadSurface } from "./weather.js";
+import { weatherTruth, truthAt, forecastAt, newSurface, surfaceStep, waterAt, rubberAt, segOf, saveSurface, loadSurface, preRaceSurface } from "./weather.js";
+import { climateOf } from "../data/params/weather.js";
 import { Streams } from "./rng.js";
 import { DT_MS, DT } from "./clock.js";
 import * as CMD from "./commands.js";
@@ -51,10 +52,19 @@ import { airDensity } from "../data/params/physics.js";
 import { values } from "../data/params/param.js";
 import { CARS_2025_TABLE, TRACK_TAU_2025 } from "../data/params/cars-2025.js";
 import { CARS_2026_TABLE, TRACK_TAU_2026 } from "../data/params/cars-2026.js";
-// per-team fitted car coefficients by season (calibrate.mjs; 2024 has none – one wet race – so the base car); per-race
-// track grip factor τ where the calibration fitted one (from THAT race's speed traces – a circuit/conditions property,
-// not its result), else 1 (estimate: the validation showed ±3 s/lap without it – reported as a limit)
-const TEAM_CARS = { 2025: CARS_2025_TABLE, 2026: CARS_2026_TABLE }, TRACK_TAU = { ...TRACK_TAU_2025, ...TRACK_TAU_2026 };
+import { CARS_2025_LOO } from "../data/params/cars-2025-loo.js";
+import { CARS_2026_LOO } from "../data/params/cars-2026-loo.js";
+// per-team fitted car coefficients by season (calibrate.mjs; 2024 has none – one wet race – so the base car). A race that
+// was one of the calibration races is played with the table fitted WITHOUT it (cars-<season>-loo.js) – since v0.74 the
+// race being played never shapes its cars (GAME_PLAN 2nd edition, 2026-12-03). Track grip τ is 1 for every race: the
+// per-race τ the calibration found (cars-<season>.js TRACK_TAU_*) came from that race's own speed traces, so it is no
+// longer read (validation without it: ±3 s/lap – reported as a limit).
+// A save from before v0.74 has no state.basis: it opens as it was made – the full season table, the race's own τ, the
+// v1 weather generator (BASIS_OLD); new races carry BASIS (both saved with the race).
+const TEAM_CARS = { 2025: CARS_2025_TABLE, 2026: CARS_2026_TABLE }, LOO_CARS = { ...CARS_2025_LOO, ...CARS_2026_LOO }, TRACK_TAU = { ...TRACK_TAU_2025, ...TRACK_TAU_2026 };
+export const BASIS = { cars: "loo", weatherGen: 2 }, BASIS_OLD = { cars: "full", weatherGen: 1 };
+export const carTableFor = (sc, basis = BASIS) => (basis.cars === "loo" && LOO_CARS[sc.meta.id]) || TEAM_CARS[sc.meta.season] || null;
+const tauFor = (sc, basis) => (basis.cars === "loo" ? 1 : TRACK_TAU[sc.meta.id] ?? 1);
 
 // 0.50: tyre sets (inventory.js) – a plan the sets can't run is refused, so a race whose team plans needed more sets of a
 // compound than the assumed allocation runs differently from 0.49; races within the allocation are unchanged (the same
@@ -69,7 +79,7 @@ const TEAM_CARS = { 2025: CARS_2025_TABLE, 2026: CARS_2026_TABLE }, TRACK_TAU = 
 // bend a metre of the lap line is less road, and cars nose to tail there were drawn up to 0.9 m into each other – a car short
 // of that is held back (<= 0.25 m a step, at the other's speed – no contact), the room check of a lateral move uses it, and
 // contacts are resolved from the front of the queue back
-export const ENGINE_VERSION = "0.55.0-engine.1";
+export const ENGINE_VERSION = "0.74.0-engine.1";   // (v0.74: generated weather from lights out + climate, leave-one-out cars, τ 1 – state.basis)
 // the coefficient / rule fingerprint (params/version.js) – saves and results carry both; see MODEL
 export { PARAMS_VERSION, PARAMS_HASH } from "../data/params/version.js";
 import { PARAMS_VERSION as PV } from "../data/params/version.js";
@@ -94,10 +104,11 @@ export function createRace(opts) {
   for (const num in race.state.own) if (race.state.ai.teams[race.state.cars.find((c) => c.num === num).teamKey]) for (const k of CMD.KINDS) race.state.own[num][k] = "ai";
   return race;
 }
-function createRace0({ scenario, seed = 1, userTeam = null, weatherMode = "real", carParams = null, driverParams = null, plans = null, tyreWear = 1 }) {
+// basis: tests and tools only (the game never passes it) – BASIS_OLD runs a race on the v0.73 cars, τ and weather generator
+function createRace0({ scenario, seed = 1, userTeam = null, weatherMode = "generated", carParams = null, driverParams = null, plans = null, tyreWear = 1, basis = null }) {
   const sc = scenario, season = sc.meta.season;
   const state = { v: STATE_VERSION, engine: ENGINE_VERSION, t: 0, step: 0, seed: seed >>> 0, scenarioId: sc.meta.id, season, tyreWear,
-    userTeam, weatherMode, totalLaps: sc.race.laps, phase: "grid", finished: false, leaderLap: 0, chequeredAt: null,
+    userTeam, weatherMode, basis: { ...(basis || BASIS) }, totalLaps: sc.race.laps, phase: "grid", finished: false, leaderLap: 0, chequeredAt: null,
     cars: [], order: [], boxes: null, commands: CMD.newCommandState(), teamOrders: {}, log: [], results: null, own: {}, rtrans: [], rtransCut: 0,
     models: [{ t: 0, engine: ENGINE_VERSION, params: PV }] };   // (every model this race was computed with, from when)
   const race = { state, scenario: sc, cache: null, rng: new Streams(seed) };
@@ -146,21 +157,23 @@ function buildCache(race, { carParams = null, driverParams = null } = {}) {
   // the envelope uses the racing line's curvature (F1's positions are snapped to its reference line: T.kappa is that
   // line's; kappaLine is the racing-line estimate – the data report)
   const PT = { n: T.n, ds: T.ds, L: T.L, kappa: T.kappaLine || T.kappa, grade: T.grade };
-  const base = carBase(season), cars = {}, drivers = {}, profiles = {};
+  const base = carBase(season), cars = {}, drivers = {}, profiles = {}, basis = race.state.basis || BASIS_OLD, table = carTableFor(sc, basis);
   for (const e of sc.entries) {
-    const fitted = TEAM_CARS[season]?.[e.teamKey];
+    const fitted = table?.[e.teamKey];
     cars[e.num] = { ...base, ...(fitted ? values(fitted) : {}), ...(carParams?.[e.teamKey] || {}) };
     drivers[e.num] = driverParams?.[e.num] || {};
     profiles[e.num] = { prof: makeProfile(T.n), at: -1e9, phase: (sc.entries.indexOf(e) * 97) % REPROFILE.everyMs };
   }
-  const rec = weatherRecord(sc.weather);
+  const rec = weatherRecord(sc.weather), climate = values(climateOf(sc.meta?.circuitKey));
   // race names (SOFT/MEDIUM/HARD) → the C-number Pirelli nominated for this event (compounds.js: the one answer the engine,
   // the AI and the screens share; research data, else the defaults, est)
   const AV = availableCompounds(sc), alloc = { ...AV.alloc, est: AV.est, names: AV.list.map((c) => c.name) };
-  const tau = TRACK_TAU[sc.meta.id] ?? 1;
-  race.cache = { T, PT, cars, drivers, profiles, alloc, tau, tauEst: !(sc.meta.id in TRACK_TAU), ep: energyParams(season), truth: weatherTruth(rec, { mode: race.state.weatherMode, seed: race.state.seed, minutes: 240 }),
+  const tau = tauFor(sc, basis);
+  race.cache = { T, PT, cars, drivers, profiles, alloc, tau, tauEst: basis.cars === "loo" || !(sc.meta.id in TRACK_TAU), ep: energyParams(season), truth: weatherTruth(rec, { mode: race.state.weatherMode, seed: race.state.seed, minutes: 240, climate, gen: basis.weatherGen }),
     surface: race.cache?.surface || null, w: {}, carById: null, ghostProf: {} };
-  if (!race.state.surface) race.state.surface = saveSurface(newSurface(T));
+  // (a new race: the surface at lights out – generated weather starts it from the pre-race record's rain, v0.74; "real"
+  // keeps the dry start it always had)
+  if (!race.state.surface) race.state.surface = saveSurface(race.state.weatherMode === "generated" && basis.weatherGen >= 2 ? preRaceSurface(newSurface(T), rec.slice().sort((a, b) => a.t - b.t)) : newSurface(T));
   race.cache.surface = loadSurface(race.state.surface);
   race.cache.carById = null;
   // what traffic asks race control (overtaking permission, DRS / Active Aero / Overtake availability) and where it reports

@@ -32,8 +32,9 @@ for (const [label, dw] of [["below", -1e-4], ["at", 0], ["above", 1e-4]]) {
 
 test("a wet race saved and restored again and again runs exactly like the one never saved (British 2025, rain, AI)", async () => {
   const e = await E();
-  const a = e.createRace({ scenario: GBR, seed: 2, userTeam: "Ferrari", ai: true });
-  let b = e.createRace({ scenario: GBR, seed: 2, userTeam: "Ferrari", ai: true });
+  // (the real record's rain – a known wet race; the game plays generated weather since v0.74)
+  const a = e.createRace({ scenario: GBR, seed: 2, userTeam: "Ferrari", ai: true, weatherMode: "real" });
+  let b = e.createRace({ scenario: GBR, seed: 2, userTeam: "Ferrari", ai: true, weatherMode: "real" });
   const end = 45 * 60000;
   for (let t = 0; t < end; t += 137000) {   // (saves at odd times: never on a lap line or a whole second on purpose)
     run(e, a, t); run(e, b, t);

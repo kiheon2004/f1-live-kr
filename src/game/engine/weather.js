@@ -5,47 +5,93 @@
 // Truth: a rain intensity (mm/h), air and track temperature (°C), wind (m/s) per minute of the race.
 //   – "real": built from the race's WeatherData record (scenario.weather). The feed says only rain yes/no: the intensity
 //     is an estimate (WEATHER.rainOn), and minutes the record doesn't cover are filled and marked estimated;
-//   – "generated": a seeded Markov chain of dry / light / heavy rain (WEATHER.genP), temperatures from the record if any.
+//   – "generated" (what the game plays since v0.74 – GAME_PLAN 2nd edition: a game race never takes in what really happened
+//     in the race): it starts from the LAST RECORD BEFORE LIGHTS OUT (raining or not, the temperatures, the wind – facts
+//     known before the start, like the grid) and goes on as a seeded Markov chain of dry / light / heavy rain whose chance
+//     comes from the circuit's climate (params CLIMATE, a game estimate); the temperatures and the wind wander from their
+//     values at lights out (seeded AR(1)), the air cooling and the track cooling toward the air in rain. Nothing after
+//     lights out in the record is read. The pre-race record also wets the track at the start (preRaceSurface).
+//   "real" stays for tests and tools (a known rain timeline); the game never plays it.
 // Forecast: a probability of rain per 15-min block ahead, re-issued every 5 min; its error grows with how far ahead the
 // block is – a logit error and a timing error (when the rain comes), each drawn for that issue and block from the race
 // seed (random access: the same forecast however often it is asked for). It never contains the truth's exact start.
 // Surface: per segment (WEATHER.seg m) the water depth on the racing line and off it (mm), and the rubber laid down:
 //   dh/dt = rain·(not covered) − drain·h − evaporation(track temp, wind) − cars clearing the line; rain stopping leaves
 //   the water to drain and dry over minutes; a tunnel / roof keeps its segments dry (their cover fraction).
-import { WEATHER } from "../data/params/weather.js";
+import { WEATHER, CLIMATE } from "../data/params/weather.js";
 import { streamFor } from "./rng.js";
 
 const MIN = 60000;
 
 // rec: [{ t (ms from the race's start), rain (0/1), airT, trackT, wind }] (scenario.weather, may be empty);
 // returns { mode, step: MIN, n, rain: Float64Array (mm/h), airT, trackT, wind, est: Uint8Array (1 = estimated minute) }
-export function weatherTruth(rec, { mode = "real", seed = 1, minutes = 240, P = WEATHER } = {}) {
+// climate (generated): { pRain, heavy } as plain numbers (params climateOf(circuitKey) values) – the default entry if missing.
+// gen: the generator's version – 2 since v0.74 (from lights out, climate, wandering temperatures); 1 = the one before it
+// (dry start, fixed genP, temperatures from the whole record), kept so a save made with it opens as it was made.
+export function weatherTruth(rec, { mode = "real", seed = 1, minutes = 240, P = WEATHER, climate = null, gen = 2 } = {}) {
   const n = minutes + 1, rain = new Float64Array(n), airT = new Float64Array(n), trackT = new Float64Array(n), wind = new Float64Array(n), est = new Uint8Array(n);
   const pts = (rec || []).filter((p) => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
+  if (mode === "generated" && gen >= 2) return generatedTruth(pts, { seed, n, P, climate, rain, airT, trackT, wind, est });
   const near = (i) => { // the record at minute i: the last point at or before it, and how old it is
     const t = i * MIN; let k = -1; for (let j = 0; j < pts.length && pts[j].t <= t; j++) k = j;
     return k < 0 ? (pts.length ? { p: pts[0], age: pts[0].t - t } : null) : { p: pts[k], age: t - pts[k].t };
   };
   const g = streamFor(seed, "weather:gen");
-  let state = 0; // generated: 0 dry, 1 light, 2 heavy
+  let state = 0; // generated v1: 0 dry, 1 light, 2 heavy
   for (let i = 0; i < n; i++) {
     const q = near(i), p = q?.p;
     airT[i] = Number.isFinite(p?.airT) ? p.airT : 22; trackT[i] = Number.isFinite(p?.trackT) ? p.trackT : 32; wind[i] = Number.isFinite(p?.wind) ? p.wind : 2;
-    if (mode === "generated") {
+    if (mode === "generated") { // (v1 – old saves only)
       const T = P.genP.v, u = g.next();
       if (state === 0 && u < T.dryToLight) state = 1;
       else if (state === 1) { if (u < T.lightToDry) state = 0; else if (u < T.lightToDry + T.lightToHeavy) state = 2; }
       else if (state === 2 && u < T.heavyToLight) state = 1;
       rain[i] = state === 0 ? 0 : state === 1 ? P.genRate.v.light : P.genRate.v.heavy; est[i] = 1;
-    } else {
-      rain[i] = p && +p.rain ? P.rainOn.v : 0;
-      // (no record within 3 min of this minute: the nearest kept, marked estimated – also the intensity is always an estimate
-      // when it rains, est 1 for those minutes too)
-      est[i] = !q || Math.abs(q.age) > 3 * MIN || rain[i] > 0 ? 1 : 0;
-      if (!q) { airT[i] = 22; trackT[i] = 32; }
+      continue;
     }
+    rain[i] = p && +p.rain ? P.rainOn.v : 0;
+    // (no record within 3 min of this minute: the nearest kept, marked estimated – also the intensity is always an estimate
+    // when it rains, est 1 for those minutes too)
+    est[i] = !q || Math.abs(q.age) > 3 * MIN || rain[i] > 0 ? 1 : 0;
+    if (!q) { airT[i] = 22; trackT[i] = 32; }
   }
   return { mode, step: MIN, n, rain, airT, trackT, wind, est };
+}
+
+// what was known at lights out: the last value of each field in the records at or before t = 0 (null when none)
+export function atLightsOut(pts) {
+  const out = { rain: null, airT: null, trackT: null, wind: null };
+  for (const p of pts) { if (p.t > 0) break; for (const k of ["airT", "trackT", "wind"]) if (Number.isFinite(p[k])) out[k] = p[k]; if (p.rain != null) out.rain = +p.rain ? 1 : 0; }
+  return out;
+}
+// the generated truth (see the header). Every minute is an estimate (est 1). Streams: "weather:gen" (the rain chain, one
+// draw a minute – as before v0.74), "weather:temp" (air, track difference, wind – three draws a minute).
+function generatedTruth(pts, { seed, n, P, climate, rain, airT, trackT, wind, est }) {
+  const s0 = atLightsOut(pts), C = climate || { pRain: CLIMATE.default.pRain.v, heavy: CLIMATE.default.heavy.v };
+  const G = P.genP.v, lam = -Math.log(1 - Math.min(0.95, Math.max(0, C.pRain))) / 120;   // (per minute: pRain over a 2-hour window)
+  const toLight = 1 - Math.exp(-lam), toHeavy = Math.min(0.5, G.lightToHeavy * (C.heavy ?? 1));
+  const air0 = s0.airT ?? 22, trk0 = s0.trackT ?? air0 + 10, wind0 = s0.wind ?? 2, d0 = Math.max(0, trk0 - air0);
+  const g = streamFor(seed, "weather:gen"), h = streamFor(seed, "weather:temp");
+  const ar = (tau) => Math.exp(-1 / tau), rA = ar(P.genAirTau.v), rD = ar(P.genDeltaTau.v), rW = ar(P.genWindTau.v);
+  let state = s0.rain ? 1 : 0, aw = 0, dw = 0, ww = 0, wet = s0.rain ? 1 : 0;
+  for (let i = 0; i < n; i++) {
+    if (i > 0) {
+      const u = g.next();
+      if (state === 0 && u < toLight) state = 1;
+      else if (state === 1) { if (u < G.lightToDry) state = 0; else if (u < G.lightToDry + toHeavy) state = 2; }
+      else if (state === 2 && u < G.heavyToLight) state = 1;
+      aw = rA * aw + P.genAirSd.v * Math.sqrt(1 - rA * rA) * h.normal();
+      dw = rD * dw + P.genDeltaSd.v * Math.sqrt(1 - rD * rD) * h.normal();
+      ww = rW * ww + P.genWindSd.v * Math.sqrt(1 - rW * rW) * h.normal();
+    }
+    rain[i] = state === 0 ? 0 : state === 1 ? P.genRate.v.light : P.genRate.v.heavy;
+    if (i > 0) wet += ((state ? 1 : 0) - wet) * (1 - Math.exp(-1 / (state ? P.genWetIn.v : P.genWetOut.v)));
+    airT[i] = air0 + aw - P.genRainCool.v * wet;
+    trackT[i] = airT[i] + d0 * Math.max(0, 1 + dw) * (1 - wet) + P.genWetTrack.v * wet;
+    wind[i] = Math.max(0, wind0 + ww);
+    est[i] = 1;
+  }
+  return { mode: "generated", step: MIN, n, rain, airT, trackT, wind, est, start: s0 };
 }
 
 // the truth at sim time t (ms): linear between minutes
@@ -107,6 +153,20 @@ export function surfaceStep(S, w, dtS, P = WEATHER) {
     S.rubber[i] = Math.max(P.rubberMin.v - 0.02, S.rubber[i]);
     S.passes[i] = 0;
   }
+}
+// the track at lights out after the pre-race record (generated weather, v0.74): the last P.preRace minutes BEFORE lights
+// out, minute by minute, rain as the record says (0/1 × rainOn) with its temperatures and wind, no cars – rain before the
+// start leaves a wet track at the start. Records after lights out are never read. pts: weather records (t ms, sorted).
+export function preRaceSurface(S, pts, P = WEATHER) {
+  const pre = pts.filter((p) => p.t <= 0 && p.t >= -P.preRace.v * MIN);
+  if (!pre.length || !pre.some((p) => +p.rain)) return S;
+  const w = { rain: 0, trackT: 30, wind: 2 };
+  for (let t = pre[0].t, k = 0; t <= 0; t += MIN) {
+    while (k + 1 < pre.length && pre[k + 1].t <= t) k++;
+    const p = pre[k]; w.rain = +p.rain ? P.rainOn.v : 0; if (Number.isFinite(p.trackT)) w.trackT = p.trackT; if (Number.isFinite(p.wind)) w.wind = p.wind;
+    surfaceStep(S, w, 60, P);
+  }
+  return S;
 }
 // water depth (mm) where a car is: on the racing line or off it (d m from the line, w half the road)
 export function waterAt(S, s, offLine = false) { const i = segOf(S, s); return offLine ? S.hOff[i] : S.hLine[i]; }
