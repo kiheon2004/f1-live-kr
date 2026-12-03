@@ -1893,7 +1893,7 @@ let devSpin = null;   // (development, v0.43: the focused car's wheels rolled at
 let devRoadJoin = true;   // (development: the ground between two stretches of the lap as before v0.44 – Map3D.roadJoin(false))
 let devGroundOld = false;   // (development: buildings on the ground as before v0.39 – Map3D.groundFix(false))
 let devTrafMark = false;   // (development: red rings under cars with an overlap left – Map3D.trafficState(at, true))
-let devRawTracks = false, devNoShake = false, devMotion = false, devRec = null, devGpu = null, devShadowDrawn = false;
+let devRawTracks = false, devNoShake = false, devMotion = false, devRec = null, devGpu = null, devShadowDrawn = false, devChase = null;
 // development: the focused car's steering wheel held at an angle (deg, + = its left grip up) or swept (Map3D.steerWheel)
 const KA = [0, 0, 0], KB = [0, 0, 0], KC = [0, 0, 0];   // (the steering's curvature: three points of the path)
 // On the track: the front wheels' steer (rad) from the path's curvature where the car is (st: its track coordinates) –
@@ -3014,7 +3014,7 @@ function updateCamera(dt) {
   }
   setNear(0.3);
   const w = 3.2;   // spring rate (rad/s): lower = lazier swing
-  if (!camInit || !chase.init || Math.abs(wrap(c.yaw - chase.yaw)) > 1.6) { chase.yaw = c.yaw; chase.yawVel = 0; chase.y = c.pos.y; chase.lift = 0; chase.init = true; chase.offset = null; chase.holding = false; }
+  if (!camInit || !chase.init || Math.abs(wrap(c.yaw - chase.yaw)) > 1.6) { chase.yaw = c.yaw; chase.yawVel = 0; chase.y = c.pos.y; chase.lift = 0; chase.init = true; chase.offset = null; chase.holding = false; chase.dist = null; }
   const steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps;
   for (let i = 0; i < steps; i++) {
     const acc = w * w * wrap(c.yaw - chase.yaw) - 2 * w * chase.yawVel;
@@ -3031,7 +3031,12 @@ function updateCamera(dt) {
   if (camera.fov !== 58) { camera.fov = 58; camera.updateProjectionMatrix(); }
   // (the room round the camera: as far as the corners of its near plane, at this window's shape)
   const occ = world.occluders || [], room = Math.max(0.35, nearRoom(camera.near, camera.fov, camera.aspect));
-  const placed = chasePlace(occ, head, az, el, r, { lift: chase.lift, groundAt, room });
+  // (v0.74: back out to the distance set eased – about 0.2 s –, never in one frame: a thin pole by a chicane caught the
+  // line to the car for 0.1 s, the camera stood in front of it while the car drove on and then leapt 6–7 m back out
+  // (2026 Monza game, 35 cm RMS of camera shake from those frames alone). In, it still goes at once – never behind what's
+  // between; each spot on the way out is checked as any other)
+  const rOut = chase.dist == null || !camInit ? r : Math.min(r, chase.dist + (r - chase.dist) * (1 - Math.exp(-dt * 12)) + 0.05);
+  const placed = chasePlace(occ, head, az, el, rOut, { lift: chase.lift, groundAt, room });
   chase.frames++;
   chase.lift += (placed.lift - chase.lift) * (1 - Math.exp(-dt * 3));
   let pos = placed.pos;
@@ -3049,6 +3054,28 @@ function updateCamera(dt) {
   }
   if (pos !== camera.position) camera.position.copy(pos);
   if (placed.safe || chase.holding) (chase.offset ??= new THREE.Vector3()).subVectors(camera.position, head);
+  chase.dist = camera.position.distanceTo(head);
+  // (development, v0.74: how far the camera sits from the car against the distance set, its lift, which way it was placed –
+  // Map3D.recordLive's chaseCam)
+  if (devRec) {
+    const dd = camera.position.distanceTo(head);
+    let what = null;
+    if (dd < r - 0.05) {
+      // (what stands between: the first occluder on the line from the car's head out to where the camera would be)
+      const want = new THREE.Vector3(head.x - Math.sin(chase.yaw + look.yaw) * Math.cos(el) * r, head.y + Math.sin(el) * r, head.z - Math.cos(chase.yaw + look.yaw) * Math.cos(el) * r), dir = want.clone().sub(head);
+      ray.set(head, dir.clone().normalize()); ray.far = dir.length();
+      const hit = ray.intersectObjects(occ, false)[0], o = hit?.object;
+      // (and what stands round that spot: rays out of it in six directions, as far as the room the camera needs)
+      const near = [];
+      for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        ray.set(want, new THREE.Vector3(...d)); ray.far = room + 0.6; const h = ray.intersectObjects(occ, false)[0];
+        if (h) near.push([d.join(""), +h.distance.toFixed(2), h.object.name || h.object.parent?.name || "", h.object.userData?.kind || h.object.parent?.userData?.kind || null, h.object === world.real?.stands?.structure ? "stand" : ""]);
+      }
+      const gy = world.real?.groundAt ? world.real.groundAt(want.x, want.z) : null;
+      what = { want: want.toArray().map((v) => +v.toFixed(1)), overGround: gy == null ? null : +(want.y - gy).toFixed(2), near, at: c.sample ? c.sample.i : null, head: head.toArray().map((v) => +v.toFixed(1)), hit: hit ? { m: +hit.distance.toFixed(2), y: +hit.point.y.toFixed(1), name: o.name || o.parent?.name || "", kind: o.userData?.kind || o.parent?.userData?.kind || null, stand: o === world.real?.stands?.structure } : null, dist: +dd.toFixed(2) };
+    }
+    devChase = [dd, r, chase.lift, placed.safe ? (chase.holding ? 2 : 1) : 0, Math.asin(Math.max(-1, Math.min(1, (camera.position.y - head.y) / Math.max(0.1, dd)))), what];
+  }
   // (v0.74: 7 m ahead along the camera's own smoothed heading, not the car's – the car's heading moves the point 7 m out
   // with every wobble, and with it the whole picture)
   const fwd = new THREE.Vector3(Math.sin(chase.yaw), 0, Math.cos(chase.yaw));
@@ -4730,7 +4757,8 @@ window.Map3D = {
         // against the car (its offset in the car's frame, its turn over the car's))
         { const q = (k, v) => (r[k] || (r[k] = [])).push(v), cp = camera.position;
           q("cx", cp.x); q("cz", cp.z); q("bx", c.obj.position.x); q("bz", c.obj.position.z); q("by", c.obj.position.y); q("byaw", c.model.rotation.y); q("bp", c.model.rotation.x); q("br", c.model.rotation.z);
-          const dx = cp.x - c.obj.position.x, dz = cp.z - c.obj.position.z; q("ox", dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw)); q("oy", cp.y - c.obj.position.y); q("oyaw", wrap(e.y - c.model.rotation.y)); }
+          const dx = cp.x - c.obj.position.x, dz = cp.z - c.obj.position.z; q("ox", dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw)); q("oy", cp.y - c.obj.position.y); q("oyaw", wrap(e.y - c.model.rotation.y));
+          if (camMode === "chase" && devChase) { q("cd", devChase[0]); q("cr", devChase[1]); q("cl", devChase[2]); q("cs", devChase[3]); q("ce", devChase[4]); if (devChase[5]) q("cw", [Math.round(now - t0), devChase[5]]); devChase = null; } }
         if (now - t0 > secs * 1000) {
           devRec = null;
           const un = (a) => { const o = a.slice(); for (let i = 1; i < o.length; i++) o[i] = o[i - 1] + wrap(a[i] - a[i - 1]); return o; };
@@ -4760,7 +4788,12 @@ window.Map3D = {
               const lng = (X, Z) => { const rx = qr(X), rz = qr(Z); return rx.map((x, i) => x * Math.sin(r.byaw[i]) + rz[i] * Math.cos(r.byaw[i])); };
               return { cam: { yawDeg: rm(qr(un(r.yaw)), D), pitchDeg: rm(qr(r.pitch), D), heightCm: rm(qr(r.y), 100), sideCm: rm(lat(r.cx, r.cz), 100), alongCm: rm(lng(r.cx, r.cz), 100) },
                 car: { yawDeg: rm(qr(un(r.byaw)), D), pitchDeg: rm(qr(r.bp), D), rollDeg: rm(qr(r.br), D), heightCm: rm(qr(r.by), 100), sideCm: rm(lat(r.bx, r.bz), 100), alongCm: rm(lng(r.bx, r.bz), 100) },
-                camOnCar: { sideCm: rm(qr(r.ox), 100), heightCm: rm(qr(r.oy), 100), yawDeg: rm(qr(un(r.oyaw)), D) } };
+                camOnCar: { sideCm: rm(qr(r.ox), 100), heightCm: rm(qr(r.oy), 100), yawDeg: rm(qr(un(r.oyaw)), D) },
+                // (v0.74, the chase camera: its distance from the car's head and its elevation – the shake in them –, the share
+                // of frames it sat over 5 cm short of the distance set, lifted over 0.01 rad, or not placed the usual way)
+                chaseCam: r.cd ? { distCm: rm(qr(r.cd), 100), elevDeg: rm(qr(r.ce), D), short: +(r.cd.filter((d, i) => d < r.cr[i] - 0.05).length / r.cd.length).toFixed(3),
+                  lifted: +(r.cl.filter((x) => x > 0.01).length / r.cl.length).toFixed(3), unsafe: r.cs.filter((x) => x === 0).length, holding: r.cs.filter((x) => x === 2).length,
+                  n: r.cd.length, of: r.t.length, dist: [+Math.min(...r.cd).toFixed(3), +Math.max(...r.cd).toFixed(3)], set: [+Math.min(...r.cr).toFixed(3), +Math.max(...r.cr).toFixed(3)], shortAt: (r.cw || []).slice(0, 12) } : null };
             })(),
             steerDeg: stat(r.steer, D), wheelDeg: stat(r.wheel, D), sinkCm: (() => { const a = (r.sink || []).slice().sort((x, y) => x - y); return a.length ? { p50: +(a[Math.floor(a.length / 2)] * 100).toFixed(1), p95: +(a[Math.floor(a.length * 0.95)] * 100).toFixed(1), max: +(a[a.length - 1] * 100).toFixed(1) } : null; })() }));
         }

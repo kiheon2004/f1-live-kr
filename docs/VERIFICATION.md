@@ -9,7 +9,8 @@ README의 검증 수치가 무엇을, 어떤 조건에서 잰 것인지 정리�
 | 도구 | 위치 | 재는 것 |
 |---|---|---|
 | `Map3D.poseScan(t0, t1, { fps })` | `src/renderer/map3d.js` | 보이는 모든 차의 최종 자세를 정해진 fps로 기록하고 이상 종류별로 셉니다. **jump**: 한 프레임 이동이 (속도 × 1.25 + 8 m/s) × 프레임 간격보다 큼. 그 밖에 yaw(방향 급변), lift(높이 급변), height(노면과 0.6 m 넘게 차이) |
-| `Map3D.recordLive(secs)` | `src/renderer/map3d.js` | 실제 재생 중 몇 초 동안의 카메라·차 상태. v0.54부터 `sinkCm`(그린 차가 도로 아래로 내려간 깊이) 포함 |
+| `Map3D.recordLive(secs)` | `src/renderer/map3d.js` | 실제 재생 중 몇 초 동안의 카메라·차 상태. v0.54부터 `sinkCm`(그린 차가 도로 아래로 내려간 깊이) 포함. v0.74부터 프레임 간격 p50/p95/p99와 늦은 프레임 수(`late`, `over33`), 세션 시간이 프레임마다 고르게 가는지(`stepMs`: 프레임 간격 × 속도와의 차이, RMS), 흔들림을 차(`car`)·카메라(`cam`)·카메라와 차 사이(`camOnCar`)로 나눠 앞뒤(`alongCm`)까지 |
+| `Map3D.motionRec(secs)` | `src/renderer/map3d.js`, `src/renderer/motioncheck.js` | v0.74. 실제 프레임 몇 초 동안 화면의 모든 차가 텔레메트리 속도만큼 고르게 움직였는지. **held**: 속도의 1/4도 못 감(서 있음, 1초당 ms), **jump**: 속도보다 1.5 m 넘게 더 감, **across**: 옆으로 10 m/s 넘게. 늦은 프레임과 그때 함께 돈 작업(차 궤적 다시 계산, 패널 그리기)도 셈 |
 | `Map3D.pitPathScan`, `Map3D.game.pitTrace` | `src/renderer/map3d.js`, `src/renderer/pitcheck.js` | 피트 레인에서 그린 차의 좌우 이동, 방향 변화, 정비 전후 작업 구역 주행 거리 |
 | `Map3D.overlapScan` | `src/renderer/map3d.js` | 차량 모양 상자(5.6 × 2.0 m)끼리 겹친 차량 쌍-프레임 |
 
