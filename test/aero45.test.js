@@ -163,7 +163,7 @@ test("live: only the history up to now – the arrays cut at now give the same s
   const cut = (t, now) => { const k = H.t.findIndex((x) => x > t); const n = k < 0 ? H.t.length : k, m = tel.t.findIndex((x) => x > now); const q = m < 0 ? tel.t.length : m;
     return { H: { t: H.t.slice(0, n), s: H.s.slice(0, n), run: H.run.slice(0, n) }, tel: { t: tel.t.slice(0, q), v: tel.v.slice(0, q), brk: tel.brk.slice(0, q) } }; };
   for (let now = 1000; now <= 90000; now += 1300) {
-    const t = now - 600, C = cut(t, now);   // (live: the car drawn 0.6 s behind the newest data)
+    const t = now - 1500, C = cut(t, now);   // (live: the car drawn 1.5 s behind the session's clock – smooth.js LIVE_LAG)
     const a = activeAeroAt(base({ spans, tel, hist: H, t, now, s: sOf(H, t) % 5000, speed: 250 }), {});
     const b = activeAeroAt(base({ spans, tel: C.tel, hist: C.H, t, now, s: sOf(H, t) % 5000, speed: 250 }), {});
     assert.deepStrictEqual({ ...b }, { ...a }, `live ${now}`);
@@ -201,11 +201,11 @@ test("the corner's braking carried across the zone's start: activated once off t
 
 // through smooth.js itself (the input map3d's aeroPose builds): a car lapping a 1 km circle, speed varying (so the
 // telemetry lag is found), brakes once inside the zone and is faster later in it – replay and live (the data cut at now,
-// rebuilt as LiveSource's would be, the place 0.6 s behind) give the same state, and the old entry from the speed now
+// rebuilt as LiveSource's would be, the place LIVE_LAG behind) give the same state, and the old entry from the speed now
 // (no history) would have reopened.
 test("smooth.js coordinates as the history: replay and live (cut at now) agree; the in-zone brake holds", async () => {
   const { activeAeroAt } = await load();
-  const { smoothedTracks } = await import("../src/renderer/smooth.js");
+  const { smoothedTracks, LIVE_LAG } = await import("../src/renderer/smooth.js");
   const { CarTracks } = require("../src/renderer/replay.js");
   const R = 1000 / (2 * Math.PI), n = 1000, samples = [];
   for (let i = 0; i < n; i++) { const a = (i / n) * 2 * Math.PI; samples.push({ i, p: { x: R * Math.cos(a), y: 0, z: R * Math.sin(a) }, tan: { x: -Math.sin(a), z: Math.cos(a) }, nor: { x: -Math.cos(a), z: -Math.sin(a) }, L: 6, R: -6 }); }
@@ -236,7 +236,7 @@ test("smooth.js coordinates as the history: replay and live (cut at now) agree; 
   for (let t = tIn3 + 2500; t < tOut3 - 300; t += 700) {
     const r = replayAt(t, 330);
     assert.strictEqual(r.open, 0, `lap 3 after the brake, replay ${t}: ${r.why}`); assert.ok(Math.abs(r.tEntry - tIn3) < 150, `entry ${r.tEntry} vs ${tIn3}`);
-    const l = liveAt(t + 600, 330); if (!l) continue; checked++;
+    const l = liveAt(t + LIVE_LAG, 330); if (!l) continue; checked++;
     assert.strictEqual(l.open, r.open, `live ${t}`); assert.strictEqual(l.why, r.why); assert.ok(Math.abs(l.tEntry - r.tEntry) < 150, `live entry ${l.tEntry} vs ${r.tEntry}`);
   }
   assert.ok(checked >= 3, `live compared ${checked}`);
@@ -244,7 +244,7 @@ test("smooth.js coordinates as the history: replay and live (cut at now) agree; 
   const late = tOut3 - 400; rep.state("1", late, st);
   assert.strictEqual(activeAeroAt(base({ spans, L, tel, t: late, s: ((st.s % L) + L) % L, speed: 330 }), {}).open, 1, "(the v0.44 input reopens)");
   // lap 4: open again from its own entry, replay and live alike
-  const tIn4 = tAtS(3300), t4 = tIn4 + 3000, r4 = replayAt(t4, 250), l4 = liveAt(t4 + 600, 250);
+  const tIn4 = tAtS(3300), t4 = tIn4 + 3000, r4 = replayAt(t4, 250), l4 = liveAt(t4 + LIVE_LAG, 250);
   assert.strictEqual(r4.open, 1, r4.why); assert.ok(Math.abs(r4.tEntry - tIn4) < 150); assert.strictEqual(l4.open, 1); assert.strictEqual(l4.entryKnown, true);
 });
 

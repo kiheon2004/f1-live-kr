@@ -40,6 +40,12 @@ const wrapTo = (x, L) => ((x % L) + L) % L;
 const PIT_TIMES = ["entry", "stop", "queue", "queueEnd", "penEnd", "work", "workEnd", "release"];
 
 // the cars at T. L: the lap length (m) for wrapping s. Returns new objects (the snapshots are never written).
+// the way from a to b covered at f (0–1) of h s: a cubic Hermite from speed va to vb (m/s) over ds m – linear without them
+export function alongAt(ds, va, vb, h, f) {
+  if (!(ds > 0) || !Number.isFinite(va) || !Number.isFinite(vb) || !(h > 0)) return ds * f;
+  const m0 = Math.min(Math.max(0, va) * h, 3 * ds), m1 = Math.min(Math.max(0, vb) * h, 3 * ds), f2 = f * f, f3 = f2 * f;
+  return ds * (3 * f2 - 2 * f3) + m0 * (f3 - 2 * f2 + f) + m1 * (f3 - f2);
+}
 export function presentCars(a, b, T, L) {
   if (!b) return [];
   if (!a || !(b.t > a.t)) return b.cars.map((c) => ({ ...c }));
@@ -51,7 +57,10 @@ export function presentCars(a, b, T, L) {
     const D = discreteAt(ca, cb, a.t, T), c = { ...ca };   // (estimates and everything else: a's)
     // position: interpolated on the side the car is on at T
     if (D.where === ca.where && D.where === cb.where) {
-      if (cb.where === "lap" && cb.s != null && ca.s != null) { let ds = cb.s - ca.s; if (ds < -L / 2) ds += L; if (ds > L / 2) ds -= L; c.s = wrapTo(ca.s + ds * f, L); }
+      // (along the lap: a cubic from a's place and speed to b's – v0.74: straight from place to place, the speed drawn
+      // changed in a kink at every snapshot, every 50 ms at 1×. The speeds' share held to 3× the way, so it never runs
+      // back or past b.)
+      if (cb.where === "lap" && cb.s != null && ca.s != null) { let ds = cb.s - ca.s; if (ds < -L / 2) ds += L; if (ds > L / 2) ds -= L; c.s = wrapTo(ca.s + alongAt(ds, ca.v, cb.v, (b.t - a.t) / 1000, f), L); }
       else if (cb.u != null && ca.u != null) c.u = lerp(ca.u, cb.u, f);
       else { c.s = cb.s; c.u = cb.u; }
     } else if (D.where === ca.where) {   // (still on a's side: a's place moved on at a's speed)

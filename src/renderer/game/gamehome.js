@@ -211,9 +211,9 @@ export function applyRacePrefs() {
 export const autoSlowRule = () => null;
 function loop() {
   cancelAnimationFrame(G.raf);
-  const tick = () => {
+  const tick = (ts) => {
     if (!G.run) return;
-    const n = G.run.frame();
+    const n = G.run.frame(ts);   // (the frame's own time: the clock steps with the frames – runner.js)
     if (n) { G.dirtyT = G.run.race.state.t; G.rev++; }
     const now = performance.now();
     if (now - G.lastPaint > 200) { G.lastPaint = now; runAlerts(); if (G.book.update(G.run.race, G.run.engine)) Hud.markOrders(); Hud.paint(); }

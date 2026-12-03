@@ -10,3 +10,17 @@ export function rawYaw(prevYaw, mx, mz, telKmh) {
   if (prevYaw != null && telKmh != null && telKmh >= REVERSE_KMH && Math.cos(v - prevYaw) < 0) return prevYaw;
   return v;
 }
+
+// How far a drawn car's heading may turn towards its path's in one frame (v0.74). A car turns only as it moves: no
+// tighter than TURN_R (an F1 car's full lock, about 7 m) and with no more than TURN_A across (6.5 g) – its heading's rate
+// at most min(v / TURN_R, TURN_A / v), and TURN_MIN where it hardly moves (a car standing a little askew still comes
+// round, slowly). The path's direction carries the car's motion across the track – the start's traffic room (traffic.js)
+// and its rate, which turns round within a frame: on Silverstone's first lap (2026, Brooklands) a car at 40 km/h was
+// turned 22° and back within 0.4 s, near-standing ones 4–10° a frame; no car does that.
+// dy: the heading still to turn (rad, wrapped); k: the easing's share of it this frame; sdt: the session's s this frame;
+// speed: m/s. Returns the turn to make.
+export const TURN_R = 7, TURN_A = 6.5 * 9.81, TURN_MIN = 0.05;
+export function turnStep(dy, k, sdt, speed) {
+  const v = Math.abs(speed) || 0, rate = Math.max(TURN_MIN, Math.min(v / TURN_R, v > 0.1 ? TURN_A / v : Infinity)), lim = rate * Math.max(0, sdt);
+  return Math.max(-lim, Math.min(lim, dy * k));
+}
