@@ -1,7 +1,8 @@
 // v0.75 (GAME_PLAN 2nd edition, user decision 2026-12-03): a game race never takes in what really happened in the race.
 //   – the weather during the race is generated: it starts from the last record before lights out and the circuit's
 //     climate; the record after lights out is never read (the real-record mode stays for tests and tools);
-//   – a calibration race is played with the car table fitted WITHOUT it, and track grip τ = 1;
+//   – a calibration race is played with the car table fitted WITHOUT it; track grip τ is never the race's own: the τ of
+//     another calibration race at the same circuit (decision G, 2026-12-03), else 1;
 //   – a save from before v0.75 (no state.basis) opens as it was made.
 const test = require("node:test");
 const assert = require("node:assert");
@@ -9,6 +10,8 @@ const fs = require("node:fs"), path = require("node:path");
 const FX = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, "../fixtures/game", n), "utf8"));
 const GBR = FX("2025-07-06_British_Grand_Prix_2025-07-06_Race.scenario.json");   // not a calibration race; rain before and after lights out
 const JPN = FX("2025-04-06_Japanese_Grand_Prix_2025-04-06_Race.scenario.json");  // a calibration race (2025 set)
+const ITA = FX("2025-09-07_Italian_Grand_Prix_2025-09-07_Race.scenario.json");   // a calibration race; Monza 2026 is one too
+const GBR26 = FX("2026-07-05_British_Grand_Prix_2026-07-05_Race.scenario.json"); // a calibration race (2026 set)
 const E = () => import("../../src/game/engine/engine.js"), W = () => import("../../src/game/engine/weather.js");
 const MIN = 60000;
 
@@ -24,7 +27,7 @@ test("a new race plays generated weather and records its basis (leave-one-out ca
   const e = await E();
   const r = e.createRace({ scenario: JPN, seed: 5 });
   assert.strictEqual(r.state.weatherMode, "generated");
-  assert.deepStrictEqual(r.state.basis, { cars: "loo", weatherGen: 2 });
+  assert.deepStrictEqual(r.state.basis, { cars: "loo", weatherGen: 2, tau: "otherRace" });
   assert.strictEqual(r.cache.truth.mode, "generated");
   // the pre-race screen asks for the same weather the estimator uses
   const src = fs.readFileSync(path.join(__dirname, "../../src/renderer/game/prerace.js"), "utf8");
@@ -87,13 +90,14 @@ test("the circuit climate sets how often it rains: a desert night race hardly ev
   assert.deepStrictEqual([...a.rain, ...a.airT], [...b.rain, ...b.airT]);
 });
 
-test("a calibration race runs on the table fitted without it, with τ = 1; other races on the season table", async () => {
+test("a calibration race runs on the table fitted without it; other races on the season table; τ never the race's own", async () => {
   const e = await E(), { values } = await import("../../src/game/data/params/param.js");
   const { CARS_2025_LOO } = await import("../../src/game/data/params/cars-2025-loo.js"), { CARS_2025_TABLE } = await import("../../src/game/data/params/cars-2025.js");
   const id = JPN.meta.id;
   assert.ok(CARS_2025_LOO[id], "Japan 2025 is a calibration race with its own leave-one-out table");
   const r = e.createRace({ scenario: JPN, seed: 1 });
-  assert.strictEqual(r.cache.tau, 1); assert.strictEqual(r.cache.tauEst, true);
+  // (Suzuka has no other calibration race: τ 1)
+  assert.strictEqual(e.tauSource(JPN), null); assert.strictEqual(r.cache.tau, 1); assert.strictEqual(r.cache.tauEst, true);
   const ent = JPN.entries[0], loo = values(CARS_2025_LOO[id][ent.teamKey]);
   for (const [k, v] of Object.entries(loo)) assert.strictEqual(r.cache.cars[ent.num][k], v, `${ent.teamKey} ${k}`);
   // the table says which race it left out, and it is not the season table
@@ -106,11 +110,27 @@ test("a calibration race runs on the table fitted without it, with τ = 1; other
     const ids = Object.keys(L); assert.strictEqual(ids.length, season === 2025 ? 10 : 6);
     for (const rid of ids) { const s = Object.values(L[rid])[0].CdA.source; assert.ok(s.includes(`without ${rid}`), s); }
   }
-  // a race outside the calibration set: the season table, τ = 1 (as before)
+  // a race outside the calibration set: the season table; Silverstone's τ from the 2026 race there (a calibration race)
   assert.ok(!CARS_2025_LOO[GBR.meta.id]);
-  const j = e.createRace({ scenario: GBR, seed: 1 }), je = GBR.entries[0];
-  assert.strictEqual(j.cache.tau, 1);
+  const j = e.createRace({ scenario: GBR, seed: 1 }), je = GBR.entries[0], { TRACK_TAU_2026 } = await import("../../src/game/data/params/cars-2026.js");
+  assert.strictEqual(e.tauSource(GBR).id, GBR26.meta.id); assert.strictEqual(j.cache.tau, TRACK_TAU_2026[GBR26.meta.id]);
   for (const [k, v] of Object.entries(values(CARS_2025_TABLE[je.teamKey]))) assert.strictEqual(j.cache.cars[je.num][k], v);
+});
+
+test("track grip comes from the same circuit's other calibration race, never the race's own, else 1", async () => {
+  const e = await E(), { TRACK_TAU_2025 } = await import("../../src/game/data/params/cars-2025.js"), { TRACK_TAU_2026 } = await import("../../src/game/data/params/cars-2026.js");
+  const { TAU_CIRCUIT } = await import("../../src/game/data/params/track-tau.js");
+  // Monza 2025 plays Monza 2026's τ, and the other way round (both calibration races)
+  const m = e.createRace({ scenario: ITA, seed: 1 }), m26 = Object.keys(TRACK_TAU_2026).find((id) => /Italian/.test(id));
+  assert.strictEqual(e.tauSource(ITA).id, m26); assert.strictEqual(m.cache.tau, TRACK_TAU_2026[m26]);
+  assert.notStrictEqual(m.cache.tau, TRACK_TAU_2025[ITA.meta.id], "not its own");
+  assert.strictEqual(e.tauSource({ meta: { id: m26, season: 2026, circuitKey: 39 } }).id, ITA.meta.id);
+  // Silverstone 2026 (a calibration race): the 2025 race there is not one → τ 1
+  assert.strictEqual(e.tauSource(GBR26), null); assert.strictEqual(e.createRace({ scenario: GBR26, seed: 1 }).cache.tau, 1);
+  // every calibration race has its circuit (the scenario's own key), and no race ever reads its own τ
+  const all = { ...TRACK_TAU_2025, ...TRACK_TAU_2026 };
+  for (const id of Object.keys(all)) { assert.ok(Number.isFinite(TAU_CIRCUIT[id]), id); const src = e.tauSource({ meta: { id, season: +id.slice(0, 4), circuitKey: TAU_CIRCUIT[id] } }); assert.ok(!src || src.id !== id); }
+  for (const sc of [JPN, ITA, GBR, GBR26]) assert.strictEqual(TAU_CIRCUIT[sc.meta.id] ?? sc.meta.circuitKey, sc.meta.circuitKey, sc.meta.id);
 });
 
 test("a save from before v0.75 (no basis) opens as it was made: season table, the race's own τ, its weather mode", async () => {
@@ -126,7 +146,7 @@ test("a save from before v0.75 (no basis) opens as it was made: season table, th
   // a new-style save keeps its basis through save → load, and runs on identically
   const n = e.createRace({ scenario: JPN, seed: 4 }); for (let i = 0; i < 200; i++) e.step(n);
   const back = e.loadRace(e.saveRace(n), JPN);
-  assert.deepStrictEqual(back.state.basis, { cars: "loo", weatherGen: 2 }); assert.strictEqual(back.cache.tau, 1);
+  assert.deepStrictEqual(back.state.basis, { cars: "loo", weatherGen: 2, tau: "otherRace" }); assert.strictEqual(back.cache.tau, 1);
   for (let i = 0; i < 1200; i++) { e.step(n); e.step(back); }
   assert.strictEqual(e.saveRace(n), e.saveRace(back));
 });

@@ -54,17 +54,28 @@ import { CARS_2025_TABLE, TRACK_TAU_2025 } from "../data/params/cars-2025.js";
 import { CARS_2026_TABLE, TRACK_TAU_2026 } from "../data/params/cars-2026.js";
 import { CARS_2025_LOO } from "../data/params/cars-2025-loo.js";
 import { CARS_2026_LOO } from "../data/params/cars-2026-loo.js";
+import { TAU_CIRCUIT } from "../data/params/track-tau.js";
 // per-team fitted car coefficients by season (calibrate.mjs; 2024 has none – one wet race – so the base car). A race that
 // was one of the calibration races is played with the table fitted WITHOUT it (cars-<season>-loo.js) – since v0.75 the
-// race being played never shapes its cars (GAME_PLAN 2nd edition, 2026-12-03). Track grip τ is 1 for every race: the
-// per-race τ the calibration found (cars-<season>.js TRACK_TAU_*) came from that race's own speed traces, so it is no
-// longer read (validation without it: ±3 s/lap – reported as a limit).
+// race being played never shapes its cars (GAME_PLAN 2nd edition, 2026-12-03). Track grip τ: the per-race τ the
+// calibration found (cars-<season>.js TRACK_TAU_*) came from that race's own speed traces, so a race never reads its own;
+// it is played with the τ of another calibration race at the SAME circuit (track-tau.js, the nearest season – decision
+// G, 2026-12-03: τ is a circuit's property, Monza 0.858 / 0.849) and with 1 when there is none. Lap error on the
+// calibration races: τ 1 0.3–6.6 s, the other race's τ 0.3–5.2 s (Monza 2025 5.0 → 0.5 s); the race's own τ was 0.3–1.5 s.
 // A save from before v0.75 has no state.basis: it opens as it was made – the full season table, the race's own τ, the
 // v1 weather generator (BASIS_OLD); new races carry BASIS (both saved with the race).
 const TEAM_CARS = { 2025: CARS_2025_TABLE, 2026: CARS_2026_TABLE }, LOO_CARS = { ...CARS_2025_LOO, ...CARS_2026_LOO }, TRACK_TAU = { ...TRACK_TAU_2025, ...TRACK_TAU_2026 };
-export const BASIS = { cars: "loo", weatherGen: 2 }, BASIS_OLD = { cars: "full", weatherGen: 1 };
+export const BASIS = { cars: "loo", weatherGen: 2, tau: "otherRace" }, BASIS_OLD = { cars: "full", weatherGen: 1 };
 export const carTableFor = (sc, basis = BASIS) => (basis.cars === "loo" && LOO_CARS[sc.meta.id]) || TEAM_CARS[sc.meta.season] || null;
-const tauFor = (sc, basis) => (basis.cars === "loo" ? 1 : TRACK_TAU[sc.meta.id] ?? 1);
+const TAU_AT = {}; for (const [id, k] of Object.entries(TAU_CIRCUIT)) if (id in TRACK_TAU) (TAU_AT[k] ||= []).push(id);
+// the calibration race whose τ this race borrows: the same circuit, not this race, the nearest season (then the later
+// date); null when the circuit has none
+export function tauSource(sc) {
+  const yr = (id) => +id.slice(0, 4), s = sc.meta.season;
+  const c = (TAU_AT[sc.meta.circuitKey] || []).filter((id) => id !== sc.meta.id).sort((a, b) => Math.abs(yr(a) - s) - Math.abs(yr(b) - s) || (a < b ? 1 : -1));
+  return c.length ? { id: c[0], tau: TRACK_TAU[c[0]] } : null;
+}
+const tauFor = (sc, basis) => (basis.tau === "otherRace" ? tauSource(sc)?.tau ?? 1 : basis.cars === "loo" ? 1 : TRACK_TAU[sc.meta.id] ?? 1);
 
 // 0.50: tyre sets (inventory.js) – a plan the sets can't run is refused, so a race whose team plans needed more sets of a
 // compound than the assumed allocation runs differently from 0.49; races within the allocation are unchanged (the same
